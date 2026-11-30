@@ -463,3 +463,25 @@ interface ... I'm missing the line numbers, and also I'm missing the color codin
   settings.json), `/ui/dialog {"kind":"key|click|move|drag|wheel|text|image|waittext|window"}`, `/ui/select {"line":N}`, `/ui/edit {"line":N}`, `/ui/close-dialog`, `/ui/reset`, `/ui/close`, `GET /ui`.
   A picture of the window without a click: `screencapture -l <window_number> file.png`.
 - **Bugs fixed with it**: see LESSONS 9 to 17.
+
+## The top row of keys and AUTO-RUN (v45, 30.11.2026)
+
+Marko, 30.11.2026: "have the whole row of functions available as macros, which means I can define a hotkey, choose the function,
+and then it is going to change ... I'm missing actually one switch for macro. It means auto-run ... it's going to be active."
+
+- **A function as an action**: Misc → Top-row key function inserts `FnKey "<function>"`: brightness-down/up, keyboard-light-down/up/max/off
+  (the MacBook backlight through CoreBrightness, as G815 Lights), mission-control, launchpad, spotlight (his own chord from System Settings,
+  ⌃Space on this Mac), dictation, do-not-disturb, previous, play-pause, next, mute, volume-down/up. `macro fn <function>`, `POST /fn`.
+- **A key that does it instead**: a macro made only of FnKey lines, given a key, REPLACES the key (app/FunctionKeys.swift, KeyRemap: one active
+  event tap, only while such a key is armed). The KEY picker under the macro bar offers F1 … F12 and the media forms of the top row (with
+  "standard F keys" on, Fn+F1 = `brightness-down-key` …); "Press a key…" takes the next key in any form. Exact matches only (ctrl/alt/shift/cmd
+  compared, Fn ignored); every other key passes untouched; the down and its up are swallowed together; step functions repeat while held;
+  a tap the system disables is enabled again; the tap is made again when an app starts or the screens change, so it stays ahead of
+  BetterDisplay and SoundSource. Quit or crash = the keys are the Mac's again (no hidutil, nothing persistent). A plain letter is refused as a key.
+- **AUTO-RUN** (switch beside the KEY picker; the tag says how it runs; the macro list shows AUTO-RUN): on = active whenever Macro Recorder runs
+  (its key armed at every start; UNLOAD or NONE also switches it off); a macro without a key runs once, 5 s after the start. Off = its key does
+  nothing. Off by default; settings.json "autorun" (a list of names). `macro autorun "<name>" on|off`, `macro fn-key <key> <function> [on]`
+  (writes the macro), `macro keyremap` / `GET /keyremap` (armed keys, count, last).
+- **Conflicts are said**: F1/F2 = Vox to Txt's talk keys (English / Croatian), F1 = Speechify; the media keys are also tapped by BetterDisplay
+  (brightness), SoundSource (volume), G815 Lights (Ctrl + volume): the tag line shows ⚠ and the CLI answer says NOTE.
+- The example: "Brightness − key (Fn+F1) to Keyboard backlight down" and "Brightness + key (Fn+F2) to Keyboard backlight up", AUTO-RUN off.

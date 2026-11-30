@@ -157,3 +157,17 @@ changes in Keys.swift (`KeyCapture.start(... timeout:)`), Engine.swift (rename/t
 Choice for unsaved changes in a line that is left: they are applied to the script in memory. Read README "The script view as a code editor" and LESSONS 9 to 18 before touching the dialogs.
 Not proven by hand (a session cannot press a key or click for Marko): every CAPTURE, ↑ ↓ ⌥↑ ⌥↓ Return Delete in the list, the click swallow. Seen by screenshot: the script view, the key dialog, the click dialog.
 Install as for v34: `gh release download v43`, unzip into /Applications, `codesign --force --deep -s "Mantra Apps"`, `open -g -a "Macro Recorder (Mantra)" --args --login`. The app was in its app-wide PAUSE and the visual trigger "Auto Keep Button" was left on (Marko stops it in the Dashboard): an update must not change either.
+
+## v45 (30.11.2026): the top row of keys as macro actions, key replacement, AUTO-RUN
+v44 (the code editor, blank window) was REVERTED on main (4 revert commits); its diff stays in claude-code SESSIONS/2026-11-28_macro_recorder_v44_wip.patch
+and in history (c9cb129 and before): a later session re-applies it with `git revert` of the reverts and finds the drawing fault. v45 = v43 + this.
+New: app/FunctionKeys.swift (FnRow, MacBacklight, KeyRemap). Touched: Engine.swift (bindKeys splits Carbon / tap, hotkeyFired, AUTO-RUN, learnKey,
+makeKeyReplacement), Store.swift (settings "autorun", keyLabel), Script.swift (FnKey), RecorderView.swift (the KEY / AUTO-RUN bar, Misc menu, list tag),
+Inbox.swift + tools/macro (fn, fn-list, fn-key, autorun, keyremap), Lock.swift (GET /keyremap, POST /fn), Dashboard.swift (row detail), App.swift (rearm).
+NOTE: Window.swift (AdvancedView, the v18 chooser) is not shown anywhere since the v4x RecorderView; the main window is RecorderView.
+Built by GitHub, release v45 Latest, installed with "Mantra Apps", relaunched with --login (settings.json unchanged by the update).
+Tested with synthetic events (twice: v45 run 46437630580 and the final run 46439923253, both green; after the relaunch AUTO-RUN re-armed both keys by itself) (README "The top row of keys"): system-defined brightness up/down and keyDown 144 replaced (keyboard light 0 → 6 → 12 % and back,
+display stayed 100 %), ⌃⌥⌘F12 replaced while plain F12 passed, FnKey through POST /run (background job, no lock), `macro fn`, POST /fn, a wrong name refused.
+Levels restored (keyboard light 0, display 100 %). Not proven by hand: the real Fn+F1/F2 on his MacBook (which form it sends is handled both ways),
+dictation and do-not-disturb (posted key codes 176/178, unproven), the feel of hold-to-repeat.
+Install as for v34: `gh release download v45`, unzip, `codesign --force --deep -s "Mantra Apps"`, quit when /status says lock off and runs [], `open -g -a "Macro Recorder (Mantra)" --args --login`.

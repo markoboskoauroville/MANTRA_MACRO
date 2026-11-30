@@ -341,3 +341,17 @@ Chrome's own full-screen Spaces (only the throwaway window).
 16. **The menu item "Wait for window" wrote `WinWaitActive "App", 10`**: the seconds are the third argument (`WinWaitActive "App", , 10`), the 10 sat in the ignored second.
 17. **The comment splitter cut `'a;b'` in two** (it knew only double quotes and any `;`) and wrote it back as `'a ; b'`; it now reads quotes, the backtick escape and "a ; starts a comment only after a space", as the lexer does.
 18. The selection followed the line index of the file; after a Save the lines are numbered again without the blank ones and the selection jumped to another line. It now stays on the same line number.
+
+
+## v45 (30.11.2026): the top row of keys
+1. **The window Marko sees is RecorderView, not AdvancedView.** The v18 chooser (LOAD / UNLOAD / KEY) in Window.swift is no longer shown anywhere; the first v45
+   build put AUTO-RUN there and nobody could see it. Before adding a control, find the view the window really hosts (grep its constructor).
+2. **A top-row key arrives in two forms.** With "standard F keys" (fnState 1) the key alone is keyDown 122 (F1) and Fn+key is the media form: a
+   system-defined event (type 14, subtype 8, NX_KEYTYPE_* in data1 >> 16, state 0xA down / 0xB up, bit 0 = repeat) or, on some keyboards, keyDown 144/145.
+   Carbon hot keys only see the first; only an event tap sees both. Match the key type AND the key code.
+3. **Several apps tap the media keys** (BetterDisplay, SoundSource, G815 Lights: CGGetEventTapList shows them). The newest head tap sees the event first,
+   so ours is made again when an app launches or the screens change. Our own posts carry MACRO_MARK and pass our tap, so a replacement never loops.
+4. **A key replacement is not a run.** Through the engine every key press would take the input lock and show PLAY; a macro of only FnKey lines is done
+   directly in the tap's callback (async on main) and only logged (trigger_fired, replaced: true).
+5. Test the tap with synthetic events posted at the HID level (NSEvent.otherEvent systemDefined, CGEventCreateKeyboardEvent): they pass through
+   session taps like real keys, and the backlight and display levels (CoreBrightness, DisplayServices) are read before and after, then restored.
