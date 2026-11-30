@@ -20,6 +20,10 @@
 #   macro win-minimize|win-maximize|win-restore|win-top|win-bottom "<title>"
 #   macro layout new|save|run|delete "<name>"  /  macro layout list   every visible window's place, brought back (opens missing apps) (v21)
 #   macro trigger "<name>" [key] [on|off]   that macro's own key (f1, ctrl+alt+k) on or off; no key/state = report (v14)
+#   macro fn <function>             do what a top-row key does: brightness-down|up, keyboard-light-down|up|max|off, mission-control,
+#     launchpad, spotlight, dictation, do-not-disturb, previous, play-pause, next, mute, volume-down|up (v45); macro fn-list
+#   macro fn-key <key> <function> [on|off]   a new macro: that key (f1, ctrl+f5, brightness-down-key = Fn+F1 ...) does the function
+#     instead; on = AUTO-RUN on (active whenever the app runs)   /   macro autorun "<name>" [on|off]   /   macro keyremap (armed keys)
 #   macro login-dialog              (password on stdin) every password dialog on the Mac: filled, ALWAYS ALLOW / OK pressed (v23)
 #   macro record "<name>"  /  macro stop     record a new macro under that name, and stop and save it (v8)
 #   macro has "<what you want to do>"   is it already stored? (the catalogue ~/Developer/MACRO_SKILLS, 12.11.2026); also: macro skills list|show|run|add|sync
@@ -125,11 +129,16 @@ case "$1" in
   win-minimize|win-maximize|win-restore|win-top|win-bottom) printf '%s: %s\n' "$1" "$2" > "$IN/$id.part" ;;
   layout) printf 'layout-%s: %s\n' "$2" "$3" > "$IN/$id.part" ;;
   trigger) printf 'trigger: %s | %s | %s\n' "$2" "$3" "$4" > "$IN/$id.part" ;;
+  fn) printf 'fn: %s\n' "$2" > "$IN/$id.part" ;;
+  fn-list) printf 'fn-list:\n' > "$IN/$id.part" ;;
+  fn-key) printf 'fn-key: %s | %s | %s\n' "$2" "$3" "$4" > "$IN/$id.part" ;;
+  autorun) printf 'autorun: %s | %s\n' "$2" "$3" > "$IN/$id.part" ;;
+  keyremap) printf 'keyremap:\n' > "$IN/$id.part" ;;
   ax-read|ax-quit) printf '%s: %s\n' "$1" "$2" > "$IN/$id.part" ;;
   ax-focus-end) printf 'ax-focus-end: %s | %s | %s\n' "$2" "${3:-textarea}" "${4:-1}" > "$IN/$id.part" ;;
   ax-press) printf 'ax-press: %s | %s\n' "$2" "$3" > "$IN/$id.part" ;;
   view) if [ -n "$3" ]; then printf 'view: %s | %s\n' "$2" "$3" > "$IN/$id.part"; else printf 'view: %s\n' "$2" > "$IN/$id.part"; fi ;;
-  *) sed -n "2,36p" "$0"; exit 2 ;;
+  *) sed -n "2,40p" "$0"; exit 2 ;;
 esac
 # THE GUARD (v27, 14.11.2026; replaces the Router on 8870, which was never installed: every call "ran as before",
 # unguarded). Marko, 14.11.2026: "this guard should be available for any action happening by Claude or any of my star
@@ -168,6 +177,8 @@ case "$1:$r" in
   layout:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   lock:*'"ok":true'*|unlock:*'"ok":true'*|lock-status:*'"ok":true'*|request:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
   lock:*|unlock:*|lock-status:*|request:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
+  fn*:*'"ok":true'*|autorun:*'"ok":true'*|keyremap:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
+  fn*:*|autorun:*|keyremap:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   win-*:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
   win-*:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   ax-*:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;

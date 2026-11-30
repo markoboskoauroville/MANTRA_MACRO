@@ -97,6 +97,7 @@ let KEYLABEL = ["escape": "Esc", "space": "Space", "return": "↩", "tab": "⇥"
 func modsLabel(_ m: [String]) -> String { MOD_ORDER.filter { m.contains($0) }.map { GLYPH[$0]! }.joined() }
 func keyLabel(_ b: Binding?) -> String {
     guard let b = b, !b.key.isEmpty else { return "none" }
+    if let f = FnRow.keyForm(b.key) { return modsLabel(b.mods) + FnRow.keyFormLabel(f) }     // v45: a top-row key's media form
     return modsLabel(b.mods) + (KEYLABEL[b.key] ?? (b.key.count == 1 ? b.key.uppercased() : b.key))
 }
 
@@ -120,6 +121,9 @@ final class Settings {
     // v14 (Marko, 3.11.2026: "A switcher on our application is just enabling or disabling that macro remotely inside the
     // macro recorder"): a macro can have its own key (F1, or a chord) that plays it; each one on or off, from the inbox
     var triggers: [String: Trigger] = [:]
+    // v45 (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active"): the macros that are active
+    // whenever the app runs. With a key: the key is armed at every start (LOAD by itself). Without a key: it runs once at start.
+    var autorun = Set<String>()
 
     static let SPEEDS = [0.5, 1, 2, 4, 8]
     static let DELAYS = [0, 0.25, 0.5, 1, 2]
@@ -155,6 +159,7 @@ final class Settings {
                 triggers[n] = Trigger(mods: cleanMods(v["mods"] as? [String] ?? []), key: key, on: v["on"] as? Bool ?? true)
             }
         }
+        autorun = Set((j["autorun"] as? [String]) ?? [])
         visualTriggers = [:]
         if let t = j["visualTriggers"] as? [String: Any] {
             for (n, value) in t {
@@ -187,6 +192,7 @@ final class Settings {
         for (id, b) in keys { k[id] = ["mods": b.mods, "key": b.key] }
         j["keys"] = k
         j["triggers"] = triggers.mapValues { ["mods": $0.mods, "key": $0.key, "on": $0.on] as [String: Any] }
+        if autorun.isEmpty { j.removeValue(forKey: "autorun") } else { j["autorun"] = autorun.sorted() }
         j["visualTriggers"] = visualTriggers.mapValues { ["image": $0.image, "on": $0.on] as [String: Any] }
         if j["current"] is NSNull { j.removeValue(forKey: "current") }
         if let d = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted, .sortedKeys]) {

@@ -148,7 +148,7 @@ final class Dashboard {
                                since: changedAt[id] ?? (t.on ? launched : nil),
                                count: log.count("trigger_fired", "hotkey trigger", n), countLabel: "fired",
                                last: log.last("trigger_fired", "hotkey trigger", n),
-                               detail: "plays when " + keyLabel(Binding(mods: t.mods, key: t.key)) + " is pressed",
+                               detail: (e.isKeyReplacement(n) ? "replaces the key: " + e.autoRunLine(n) : "plays when " + keyLabel(Binding(mods: t.mods, key: t.key)) + " is pressed" + (e.isAutoRun(n) ? " · AUTO-RUN (armed at every start)" : "")),
                                canPlay: state != "ARMED", canPause: state == "ARMED", canStop: t.on))
         }
         // jobs

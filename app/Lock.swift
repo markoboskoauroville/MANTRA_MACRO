@@ -835,6 +835,14 @@ final class LockServer {
             case ("POST", "/stop"):
                 out = Engine.shared.stopRunOrAll((j["id"] as? NSNumber)?.intValue)
                 code = (out["ok"] as? Bool) == true ? 200 : 409
+            // v45: the keys the tap has armed (key replacements), and what each did last; POST /fn {"function": "..."} does one
+            case ("GET", "/keyremap"):
+                out = KeyRemap.shared.status(); out["ok"] = true
+                out["autorun"] = Engine.shared.settings.autorun.sorted()
+            case ("POST", "/fn"):
+                let f = j["function"] as? String ?? ""
+                if FnRow.function(f) == nil { out = ["ok": false, "error": "no function " + f, "functions": FnRow.FUNCTIONS.map { $0.id }]; code = 400 }
+                else { out = ["ok": true, "did": FnRow.perform(f)] }
             case ("GET", "/visual-triggers"):
                 out = ["ok": true, "triggers": Engine.shared.apiVisualTriggers()]
             case ("POST", "/visual-trigger"):

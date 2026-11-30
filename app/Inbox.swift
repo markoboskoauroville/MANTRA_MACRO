@@ -172,6 +172,35 @@ final class Inbox {
             }
             return finish(id, r.0, r.1, nil)
         }
+        // v45: the top row of keys. "fn: <function>" does it now; "fn-list:" lists the functions and keys; "autorun: <name> | on|off"
+        // (no state = report); "fn-key: <key> | <function> | on|off" makes a key-replacement macro (on = AUTO-RUN on);
+        // "keyremap:" what the tap has armed
+        if trimmed.hasPrefix("fn:") || trimmed == "fn-list:" || trimmed.hasPrefix("autorun:") || trimmed.hasPrefix("fn-key:") || trimmed == "keyremap:" {
+            let arg = String(trimmed.drop(while: { $0 != ":" }).dropFirst()).trimmingCharacters(in: .whitespaces)
+            let parts = arg.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            var r: (Bool, String) = (false, "")
+            do {                                    // the inbox is read on the main thread (its timer)
+                let e = Engine.shared
+                if trimmed.hasPrefix("fn:") {
+                    r = FnRow.function(arg) == nil ? (false, "no function " + arg + " (" + FnRow.idList + ")") : (true, FnRow.perform(arg))
+                } else if trimmed == "fn-list:" {
+                    r = (true, "functions: " + FnRow.idList + "\nkeys: f1 … f12 (with ctrl/alt/shift/cmd too), " + FnRow.KEYS.map { $0.name + " = " + FnRow.keyFormLabel($0) }.joined(separator: ", "))
+                } else if trimmed.hasPrefix("autorun:") {
+                    let st = parts.count > 1 ? parts[1].lowercased() : ""
+                    r = st == "on" || st == "off" ? e.setAutoRun(parts[0], st == "on") : (Macros.exists(parts[0]) ? (true, parts[0] + ": " + e.autoRunLine(parts[0])) : (false, "no macro called " + parts[0]))
+                } else if trimmed.hasPrefix("fn-key:") {
+                    let k = (parts.first ?? "").lowercased().split(separator: "+").map(String.init)
+                    if parts.count >= 2, let key = k.last {
+                        r = e.makeKeyReplacement(key: key, mods: cleanMods(Array(k.dropLast())), function: parts[1], autoRun: parts.count > 2 && parts[2].lowercased() == "on")
+                    } else { r = (false, "fn-key: <key> | <function> | on|off") }
+                } else {
+                    let st = KeyRemap.shared.status()
+                    let d = (try? JSONSerialization.data(withJSONObject: st, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                    r = (true, d)
+                }
+            }
+            return finish(id, r.0, r.1, nil)
+        }
         // v14: "trigger: <name> | <key> | on|off" (key and state optional), answered at once, nothing played
         if trimmed.hasPrefix("trigger:") {
             let parts = trimmed.dropFirst("trigger:".count).split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }

@@ -56,6 +56,10 @@ final class Engine: ObservableObject {
         mkdirs(DIR, MAC_DIR, IMG_DIR)
         settings.load()
         if let c = settings.current { _ = loadMacro(c, quiet: true) }
+        armAutoRunKeys()
+        KeyRemap.shared.onMacro = { [unowned self] n in
+            if let t = self.settings.triggers[n] { self.hotkeyFired(n, t) }
+        }
         bindKeys()
         PauseGate.shared.load()                  // v29: paused before a restart stays paused
         Inbox.shared.start()
@@ -68,6 +72,7 @@ final class Engine: ObservableObject {
         capture.stop()
         InputCapture.shared.cancel()
         Hotkeys.shared.unbindAll()
+        KeyRemap.shared.stopTap()               // v45: the keys are the Mac's again
         Inbox.shared.stop()
         LockServer.shared.stop(); InputLock.shared.off()
         VisualTriggerWatch.shared.stop()
@@ -276,6 +281,7 @@ final class Engine: ObservableObject {
         Refs.rename(old, n)
         if current == old { current = n; settings.current = n }
         if let trigger = settings.visualTriggers.removeValue(forKey: old) { settings.visualTriggers[n] = trigger }
+        if settings.autorun.remove(old) != nil { settings.autorun.insert(n) }                                 // v45: and its AUTO-RUN
         if let key = settings.triggers.removeValue(forKey: old) { settings.triggers[n] = key; bindKeys() }      // v43: its F key follows the new name
         settings.save(); say("renamed to " + n); changed()
     }
@@ -285,6 +291,7 @@ final class Engine: ObservableObject {
         Slots.remove(&settings.slots, n)
         if current == n { current = nil; settings.current = nil; text = nil }
         settings.visualTriggers[n] = nil
+        settings.autorun.remove(n)
         if settings.triggers.removeValue(forKey: n) != nil { bindKeys() }                                       // v43: no key left for a macro that is gone
         settings.save(); say(n + " moved to the trash folder", GREYC, 1.6); changed()
     }
@@ -311,7 +318,11 @@ final class Engine: ObservableObject {
         if let k = key, !k.isEmpty {
             let parts = k.lowercased().split(separator: "+").map(String.init)
             let name = parts.last!, mods = cleanMods(Array(parts.dropLast()))
-            guard KeyMap.codes[name] != nil else { return (false, "no key called " + name) }
+            guard KeyMap.codes[name] != nil || FnRow.keyForm(name) != nil else {
+                return (false, "no key called " + name + " (f1 … f12, a letter with ctrl/alt/cmd, or " + FnRow.KEYS.map { $0.name }.joined(separator: ", ") + ")")
+            }
+            // v45: a plain letter would eat his typing; the top-row keys and chords with ctrl, alt or cmd only
+            if !FnRow.safeTrigger(mods, name) { return (false, keyLabel(Binding(mods: mods, key: name)) + " alone would eat your typing: add ctrl, alt or cmd, or use a top-row key") }
             if let u = settings.usedBy(mods, name, except: nil) { return (false, keyLabel(Binding(mods: mods, key: name)) + " is already " + u) }
             if let other = settings.triggers.first(where: { $0.key != n && $0.value.key == name && sameMods($0.value.mods, mods) }) {
                 return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + other.key)
@@ -320,8 +331,10 @@ final class Engine: ObservableObject {
         }
         if let o = on { t.on = o }
         guard !t.key.isEmpty else { return (false, n + " has no key yet: trigger: " + n + " | f1 | on") }
+        if !t.on { settings.autorun.remove(n) }                 // v45: off is off (AUTO-RUN keeps a key on, so it goes too)
         settings.triggers[n] = t; settings.save(); bindKeys(); changed()
-        return (true, n + ": " + keyLabel(Binding(mods: t.mods, key: t.key)) + " " + (t.on ? "on" : "off"))
+        let warn = FnRow.conflicts(t.mods, t.key)
+        return (true, n + ": " + keyLabel(Binding(mods: t.mods, key: t.key)) + " " + (t.on ? "on" : "off") + (warn.isEmpty ? "" : ". NOTE: " + warn.joined(separator: "; ")))
     }
     // v18 (Marko, 8.11.2026: "load, unload, edit, shortcut key ... only use F keys ... also none"): the top row of the window.
     // The key lives in the list (settings.json "triggers"), never in the script. LOAD = in the player and its key plays it;
@@ -334,6 +347,7 @@ final class Engine: ObservableObject {
         changed()
     }
     func unload(_ n: String) {
+        settings.autorun.remove(n)                               // v45: UNLOAD also ends AUTO-RUN (nothing intercepted)
         if var t = settings.triggers[n] { t.on = false; settings.triggers[n] = t; settings.save(); bindKeys() }
         if current == n { current = nil; text = nil; settings.current = nil; settings.save() }
         say("unloaded: " + n + ", its key does nothing now")
@@ -342,6 +356,7 @@ final class Engine: ObservableObject {
     // "" = NONE: the key taken away; "f1" … "f12": that key plays it (on at once)
     func setFKey(_ n: String, _ key: String) {
         if key.isEmpty {
+            settings.autorun.remove(n)            // v45: no key, no AUTO-RUN (it would turn into "runs once at start")
             settings.triggers[n] = nil; settings.save(); bindKeys(); changed()
             say(n + ": no key"); return
         }
@@ -786,15 +801,118 @@ final class Engine: ObservableObject {
             for d in Slots.ORDER { H.bind(Binding(mods: settings.runMods, key: d)) { [unowned self] in self.runSlot(d) } }
         }
         // v14: each macro's own key, while it is switched on; the key is taken from the system (a hot key)
+        // v45: a macro that is only FnKey lines REPLACES its key (done at once, through the event tap), and a key in its
+        // media form (Fn+F1 in his mode) can only be caught by the tap; every other key stays a Carbon hot key as before
+        var remap: [KeyRemap.Entry] = []
         for (n, t) in settings.triggers where t.on && has(MAC_DIR + "/" + n + ".ahk") {
-            H.bind(Binding(mods: t.mods, key: t.key)) { [unowned self] in
-                if self.playing || self.recording { return }
-                if Dashboard.shared.sessionPaused.contains("hk:" + n) { return }       // v41: paused from the Dashboard
-                RunLog.shared.add(["event": "trigger_fired", "kind": "hotkey trigger", "name": n, "by": "hotkey " + keyLabel(Binding(mods: t.mods, key: t.key))])
-                self.runMacro(n, source: "hotkey trigger")
+            let fns = FnRow.functionsOnly(Macros.read(n).text)
+            if fns != nil || FnRow.keyForm(t.key) != nil {
+                remap.append(KeyRemap.Entry(macro: n, mods: t.mods, key: t.key, functions: fns)); continue
+            }
+            H.bind(Binding(mods: t.mods, key: t.key)) { [unowned self] in self.hotkeyFired(n, t) }
+        }
+        if !KeyRemap.shared.arm(remap) {
+            // no Accessibility: the plain keys still work as hot keys (the media forms cannot be caught without the tap)
+            for r in remap where KeyMap.codes[r.key] != nil {
+                let fns = r.functions
+                H.bind(Binding(mods: r.mods, key: r.key)) { [unowned self] in
+                    if let fs = fns { for f in fs { FnRow.perform(f) } } else if let t = self.settings.triggers[r.macro] { self.hotkeyFired(r.macro, t) }
+                }
             }
         }
     }
+    func hotkeyFired(_ n: String, _ t: Trigger) {
+        if playing || recording { return }
+        if Dashboard.shared.sessionPaused.contains("hk:" + n) { return }       // v41: paused from the Dashboard
+        RunLog.shared.add(["event": "trigger_fired", "kind": "hotkey trigger", "name": n, "by": "hotkey " + keyLabel(Binding(mods: t.mods, key: t.key))])
+        runMacro(n, source: "hotkey trigger")
+    }
+
+    // MARK: v45, AUTO-RUN (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active")
+
+    func isAutoRun(_ n: String) -> Bool { settings.autorun.contains(n) }
+    func isKeyReplacement(_ n: String) -> Bool { FnRow.functionsOnly(Macros.read(n).text) != nil }
+    /// at start: every AUTO-RUN macro with a key has its key armed (LOAD by itself)
+    func armAutoRunKeys() {
+        var changedAny = false
+        for n in settings.autorun where has(MAC_DIR + "/" + n + ".ahk") {
+            if var t = settings.triggers[n], !t.key.isEmpty, !t.on { t.on = true; settings.triggers[n] = t; changedAny = true }
+        }
+        if changedAny { settings.save() }
+    }
+    /// once, a few seconds after the app started: the AUTO-RUN macros without a key run (through the engine, as any run;
+    /// the player is not changed)
+    func startAutoRuns() {
+        let once = settings.autorun.filter { (settings.triggers[$0]?.key ?? "").isEmpty && has(MAC_DIR + "/" + $0 + ".ahk") }.sorted()
+        guard !once.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let s = self else { return }
+            for n in once where s.settings.autorun.contains(n) {
+                guard let text = Macros.read(n).text else { continue }
+                RunLog.shared.add(["event": "trigger_fired", "kind": "auto-run", "name": n, "by": "auto-run at app start"])
+                s.runScript(text, n, source: "auto-run at app start")
+            }
+        }
+    }
+    /// the AUTO-RUN switch: on = active now and at every start; off = its key does nothing (nothing intercepted)
+    @discardableResult func setAutoRun(_ n: String, _ on: Bool) -> (Bool, String) {
+        guard has(MAC_DIR + "/" + n + ".ahk") else { return (false, "no macro called " + n) }
+        if on {
+            settings.autorun.insert(n)
+            if var t = settings.triggers[n], !t.key.isEmpty { t.on = true; settings.triggers[n] = t }
+        } else {
+            settings.autorun.remove(n)
+            if var t = settings.triggers[n], !t.key.isEmpty { t.on = false; settings.triggers[n] = t }
+        }
+        settings.save(); bindKeys(); changed()
+        let line = autoRunLine(n)
+        say(n + ": " + line, on ? GREENC : GREYC, 2.5)
+        return (true, n + ": " + line)
+    }
+    /// the tag: how it runs
+    func autoRunLine(_ n: String) -> String {
+        let t = settings.triggers[n]
+        var key: String? = nil
+        if let t = t, !t.key.isEmpty { key = keyLabel(Binding(mods: t.mods, key: t.key)) }
+        let what = FnRow.functionsOnly(Macros.read(n).text).map { $0.compactMap { FnRow.function($0)?.label }.joined(separator: ", ") }
+        if isAutoRun(n) {
+            if let k = key { return "AUTO-RUN · " + k + (what.map { " does " + $0 } ?? " plays it") + " whenever the app runs" }
+            return "AUTO-RUN · runs once each time the app starts"
+        }
+        if let k = key, t?.on == true { return k + (what.map { " does " + $0 } ?? " plays it") + " (loaded, AUTO-RUN off)" }
+        return "not active" + (key.map { ": " + $0 + " does nothing" } ?? "")
+    }
+    /// PRESS: the next key he presses (an F key, its Fn form, or a chord) becomes the macro's key
+    func learnKey(_ n: String) {
+        guard Macros.kind(n) == "script" else { say(n + " is a recording: EDIT it once to make it a script, then give it a key", GREYC, 3); return }
+        say("press the key now (Esc keeps the old one)", GREYC, 10)
+        capturing = "learn:" + n; changed()
+        Hotkeys.shared.unbindAll()        // a key already bound as a hot key would be taken before the tap sees it
+        KeyRemap.shared.learn { [weak self] mods, key in
+            guard let s = self else { return }
+            s.capturing = nil
+            guard let k = key else { s.bindKeys(); s.say("no key taken, the old one stays", GREYC, 2); s.changed(); return }
+            let r = s.setTrigger(n, key: (mods + [k]).joined(separator: "+"), on: true)
+            s.say(r.1, GREYC, r.0 ? 3 : 4)
+        }
+    }
+    /// FUNCTION KEYS: a new macro that replaces a key with a top-row function ("Brightness − key to Keyboard backlight down")
+    func makeKeyReplacement(key: String, mods: [String] = [], function: String, autoRun: Bool) -> (Bool, String) {
+        guard let f = FnRow.function(function) else { return (false, "no function " + function + " (" + FnRow.idList + ")") }
+        let kl = keyLabel(Binding(mods: mods, key: key))
+        let base = Macros.clean(kl + " to " + f.label)
+        guard !Macros.exists(base) else { return (false, "there is already a macro called " + base) }
+        guard writeText(MAC_DIR + "/" + base + ".ahk", "; key replacement (v45): " + kl + " does " + f.label + "\nFnKey \"" + f.id + "\"\n") else {
+            return (false, "could not write the macro")
+        }
+        let r = setTrigger(base, key: (mods + [key]).joined(separator: "+"), on: autoRun)
+        if !r.0 { try? fm.removeItem(atPath: MAC_DIR + "/" + base + ".ahk"); return r }
+        if autoRun { settings.autorun.insert(base); settings.save() }
+        chosen = base; changed()
+        let note = r.1.components(separatedBy: ". NOTE: ")
+        return (true, base + ": " + autoRunLine(base) + (note.count > 1 ? ". NOTE: " + note[1] : ""))
+    }
+
     // the next chord pressed (with a modifier, or a function key) becomes the action's key; Esc keeps the old one
     func captureKey(_ id: String) {
         capturing = id

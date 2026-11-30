@@ -898,6 +898,7 @@ enum Script {
         ("Recalibrate",    "Recalibrate \"macro name\"",              "Move that macro's clicks to where its window is now (compares the stored view with a new picture)."),
         ("WinWaitActive",  "WinWaitActive \"Google Chrome\", , seconds", "Bring the app forward and wait for it."),
         ("Run",            "Run \"https://example.com\" or Run \"Safari\"", "Open an address, a file or an app."),
+        ("FnKey",          "FnKey \"keyboard-light-up\"",            "Do what a key of the Mac's top row does (v45): brightness-down, brightness-up, keyboard-light-down, keyboard-light-up, keyboard-light-max, keyboard-light-off, mission-control, launchpad, spotlight, dictation, do-not-disturb, previous, play-pause, next, mute, volume-down, volume-up. A macro of only FnKey lines with a key REPLACES that key."),
         ("MsgBox",         "MsgBox \"text\"",                           "Show a line at the bottom of the screen, for a moment."),
         ("ToolTip",        "ToolTip \"text\"",                          "Show a line at the bottom of the screen."),
         ("ExitApp",        "ExitApp",                                 "Stop the macro here."),
@@ -1691,6 +1692,14 @@ enum Script {
             H["msgbox"] = { I, v, _ in I.host.say(toStr(a(v, 0)), true); return nil }
             H["tooltip"] = { I, v, _ in I.host.say(toStr(a(v, 0)), false); return nil }
             H["run"] = { I, v, _ in I.host.run(toStr(a(v, 0))); return nil }
+            // v45: FnKey "keyboard-light-up": what a key of the Mac's top row does (FunctionKeys.swift); no mouse, no focus
+            H["fnkey"] = { I, v, line in
+                let id = toStr(a(v, 0))
+                guard FnRow.function(id) != nil else { throw ScriptError(line: line, msg: "FnKey: no function \"" + id + "\" (" + FnRow.idList + ")") }
+                try I.host.sleep(0)
+                FnRow.perform(id)
+                return nil
+            }
             // v16: AXClick "App", "label": a real click in the middle of that element (found through Accessibility),
             // then the pointer goes back where it was; 1 when clicked, 0 when not found
             H["axclick"] = { I, v, _ in

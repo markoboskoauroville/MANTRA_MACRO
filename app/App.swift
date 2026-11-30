@@ -36,7 +36,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 43
+let VERSION = 45
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -64,11 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HandTracker.shared.start()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             InputLock.shared.screensChanged()
+            KeyRemap.shared.rearm()              // v45: BetterDisplay makes its key tap again on a screen change; ours goes first again
+        }
+        // v45: an app that starts may put its own key tap ahead of ours (SoundSource, BetterDisplay): ours is made again, after it
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { KeyRemap.shared.rearm() }
         }
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if NSApp.isHidden { NSApp.unhideWithoutActivation() } }
         BlobCenter.shared.start()
         e.start()
+        e.startAutoRuns()                        // v45: AUTO-RUN macros without a key run once, 5 s after the start
         _ = Dashboard.shared.launched            // v41: the moment the triggers were armed (the Dashboard's SINCE column)
         e.openWindow = { [weak self] in self?.toggleWindow() }
         buildWindow()
