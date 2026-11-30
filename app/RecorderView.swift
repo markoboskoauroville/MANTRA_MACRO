@@ -299,6 +299,7 @@ struct MainView: View {
             VStack(spacing: 0) {
                 titleBar
                 macroNameBar
+                if let n = e.current, !showMacroBrowser { activeBar(n) }
                 toolbar
                 table
                 statusBar
@@ -409,6 +410,56 @@ struct MainView: View {
         .background(Color.card.opacity(0.9))
     }
 
+    // MARK: v45, the macro in the player: its KEY and AUTO-RUN (Marko, 30.11.2026: "I'm missing actually one switch for macro.
+    // It means auto-run ... It needs to have some kind of tag to be active, how to run or how to load")
+
+    private func keyOf(_ n: String) -> String {
+        guard let t = e.settings.triggers[n], !t.key.isEmpty else { return "" }
+        return (t.mods + [t.key]).joined(separator: "+")
+    }
+    private func keyChoiceLabel(_ k: String) -> String {
+        if k.isEmpty { return "NONE" }
+        let parts = k.split(separator: "+").map(String.init)
+        return keyLabel(Binding(mods: Array(parts.dropLast()), key: parts.last ?? k))
+    }
+    private func activeBar(_ n: String) -> some View {
+        let cur = keyOf(n)
+        var choices = [""] + (1...12).map { "f\($0)" } + FnRow.KEYS.map { $0.name }
+        if !cur.isEmpty && !choices.contains(cur) { choices.append(cur) }
+        let sel = SwiftUI.Binding<String>(get: { cur }, set: { v in e.setFKey(n, v) })
+        let auto = e.isAutoRun(n)
+        let learning = e.capturing == "learn:" + n
+        let t = e.settings.triggers[n]
+        let warn = (t?.on ?? false) ? FnRow.conflicts(t!.mods, t!.key) : []
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
+                Text("KEY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
+                Picker("", selection: sel) {
+                    ForEach(choices, id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
+                }.labelsHidden().pickerStyle(.menu).frame(width: 230).accessibilityIdentifier("macro-key")
+                Button(learning ? "Press it now…" : "Press a key…") { e.learnKey(n) }
+                    .help("the next key you press becomes this macro's key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd")
+                    .accessibilityIdentifier("learn-key")
+                Toggle("AUTO-RUN", isOn: SwiftUI.Binding<Bool>(get: { auto }, set: { v in e.setAutoRun(n, v) }))
+                    .toggleStyle(.switch).controlSize(.small)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(auto ? .on : .off)
+                    .help("on: active whenever Macro Recorder runs (its key works from the start; a macro without a key runs once at start). Off: its key does nothing")
+                    .accessibilityIdentifier("autorun")
+                Text(e.autoRunLine(n)).font(.system(size: 11, weight: auto ? .semibold : .regular))
+                    .foregroundColor(auto ? .on : .off).lineLimit(1).truncationMode(.tail)
+                    .help(e.autoRunLine(n)).accessibilityIdentifier("autorun-tag")
+                Spacer(minLength: 0)
+            }
+            if !warn.isEmpty {
+                Text("⚠ " + warn.joined(separator: " · ")).font(.system(size: 10)).foregroundColor(.amber)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Color.card.opacity(0.9))
+    }
+
     private var macroPicker: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("STORED MACROS").font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -475,6 +526,12 @@ struct MainView: View {
                 Button("Run app or command") { beginNewAction("Run \"open -a App\"") }
                 Button("Comment") { beginNewAction("; comment") }
                 Button("Recalibrate") { if let current = e.current { e.recalibrate(current) } }
+                // v45: what a key of the Mac's top row does (FnKey); a macro of only these lines with a key replaces that key
+                Menu("Top-row key function") {
+                    ForEach(FnRow.FUNCTIONS.map { $0.id }, id: \.self) { (f: String) in
+                        Button(FnRow.function(f)?.label ?? f) { beginNewAction("FnKey \"" + f + "\"") }
+                    }
+                }
             }
             Spacer()
             toolbarButton("Edit") { editCurrent() }
@@ -518,6 +575,9 @@ struct MainView: View {
                                 .font(.system(size: 10)).foregroundColor(.off)
                         }
                         Spacer()
+                        if e.isAutoRun(name) {
+                            Text("AUTO-RUN").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(.on)
+                        }
                         Text(keyLabel(e.settings.triggers[name].map {
                             Binding(mods: $0.mods, key: $0.key)
                         })).font(.system(size: 10)).foregroundColor(.off)

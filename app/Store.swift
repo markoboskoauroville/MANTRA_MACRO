@@ -98,7 +98,7 @@ func modsLabel(_ m: [String]) -> String { MOD_ORDER.filter { m.contains($0) }.ma
 func keyLabel(_ b: Binding?) -> String {
     guard let b = b, !b.key.isEmpty else { return "none" }
     if let f = FnRow.keyForm(b.key) { return modsLabel(b.mods) + FnRow.keyFormLabel(f) }     // v45: a top-row key's media form
-    return modsLabel(b.mods) + (KEYLABEL[b.key] ?? (b.key.count == 1 ? b.key.uppercased() : b.key))
+    return modsLabel(b.mods) + (KEYLABEL[b.key] ?? (b.key.count == 1 || (b.key.hasPrefix("f") && Int(b.key.dropFirst()) != nil) ? b.key.uppercased() : b.key))
 }
 
 // MARK: the settings, read and written as the Lua did (keys it does not know are kept)

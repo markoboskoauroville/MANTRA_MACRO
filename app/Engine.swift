@@ -880,7 +880,7 @@ final class Engine: ObservableObject {
             return "AUTO-RUN · runs once each time the app starts"
         }
         if let k = key, t?.on == true { return k + (what.map { " does " + $0 } ?? " plays it") + " (loaded, AUTO-RUN off)" }
-        return "not active" + (key.map { ": " + $0 + " does nothing" } ?? "")
+        return "AUTO-RUN off" + (key.map { ": " + $0 + " works as usual" } ?? "")
     }
     /// PRESS: the next key he presses (an F key, its Fn form, or a chord) becomes the macro's key
     func learnKey(_ n: String) {

@@ -57,9 +57,6 @@ struct AdvancedView: View {
     @State var renameText = ""
     @State var armed: String?
     @State var dragging: String?
-    @State var fkKey = "brightness-down-key"          // v45: FUNCTION KEYS, the key and the function chosen
-    @State var fkFn = "keyboard-light-down"
-    @State var fkNote = ""
 
     var s: Settings { e.settings }
 
@@ -67,7 +64,7 @@ struct AdvancedView: View {
         GeometryReader { g in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
-                    top; chooser; functionKeys; transport; runningMacros; layouts; permissions; slots; macros; pictures; keys; playback; window; foot
+                    top; chooser; transport; runningMacros; layouts; permissions; slots; macros; pictures; keys; playback; window; foot
                 }
                 .frame(width: max(300, g.size.width - 28), alignment: .leading).clipped()
                 .padding(14)
@@ -139,25 +136,12 @@ struct AdvancedView: View {
     static let FKEYS = [""] + (1...12).map { "f\($0)" }
     func keyText(_ t: Trigger?) -> String { t.map { keyLabel(Binding(mods: $0.mods, key: $0.key)) } ?? "" }
     func rowText(_ m: String) -> String {
-        let auto = e.isAutoRun(m) ? "   ● AUTO-RUN" : ""
-        guard let t = s.triggers[m] else { return m + auto }
-        return m + "   " + keyText(t) + (t.on ? "" : " (unloaded)") + auto
+        guard let t = s.triggers[m] else { return m }
+        return m + "   " + keyText(t) + (t.on ? "" : " (unloaded)")
     }
-    /// the key as the picker knows it: "f1", "ctrl+f5", "brightness-down-key"
     func fKeyOf(_ n: String) -> String {
-        guard let t = s.triggers[n], !t.key.isEmpty else { return "" }
-        return (t.mods + [t.key]).joined(separator: "+")
-    }
-    /// v45: every key the picker offers: NONE, F1 … F12, the top row's media forms (Fn+F1 … in his mode), and the current chord
-    func keyChoices(_ current: String) -> [String] {
-        var l = AdvancedView.FKEYS + FnRow.KEYS.map { $0.name }
-        if !current.isEmpty && !l.contains(current) { l.append(current) }
-        return l
-    }
-    func keyChoiceLabel(_ k: String) -> String {
-        if k.isEmpty { return "NONE" }
-        let parts = k.split(separator: "+").map(String.init)
-        return keyLabel(Binding(mods: Array(parts.dropLast()), key: parts.last ?? k))
+        guard let t = s.triggers[n], t.mods.isEmpty else { return "" }
+        return t.key
     }
     func chosenName(_ list: [String]) -> String {
         if list.contains(e.chosen) { return e.chosen }
@@ -171,68 +155,26 @@ struct AdvancedView: View {
         }.labelsHidden().pickerStyle(.menu).frame(maxWidth: .infinity).accessibilityIdentifier("macro-chooser")
     }
     func keyMenu(_ n: String) -> some View {
-        let cur = fKeyOf(n)
-        let sel = SwiftUI.Binding<String>(get: { cur }, set: { v in e.setFKey(n, v) })
+        let sel = SwiftUI.Binding<String>(get: { fKeyOf(n) }, set: { v in e.setFKey(n, v) })
         return Picker("", selection: sel) {
-            ForEach(keyChoices(cur), id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
-        }.labelsHidden().pickerStyle(.menu).frame(maxWidth: .infinity).accessibilityIdentifier("macro-key")
+            ForEach(AdvancedView.FKEYS, id: \.self) { (k: String) in Text(k.isEmpty ? "NONE" : k.uppercased()).tag(k) }
+        }.labelsHidden().pickerStyle(.menu).frame(width: 90).accessibilityIdentifier("macro-key")
     }
     func chooserButtons(_ n: String, _ loaded: Bool) -> some View {
-        let auto = e.isAutoRun(n)
-        let learning = e.capturing == "learn:" + n
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Word(text: "LOAD", color: loaded ? .on : .sand, help: "in the player, and its key plays it", ax: "load") { e.loadForTop(n) }
-                    .accessibilityValue(loaded ? "on" : "off")
-                Word(text: "UNLOAD", color: loaded ? .sand : .off, help: "out of the player; its key does nothing until LOAD", ax: "unload") { e.unload(n) }
-                Word(text: "EDIT", help: "open in the script editor", ax: "edit-chosen") { edit(n) }
-                Spacer(minLength: 4)
-                // v45: AUTO-RUN, green = active whenever the app runs (its key armed at every start; with no key it runs once at start)
-                Word(text: "AUTO-RUN", color: auto ? .on : .off,
-                     help: auto ? "on: active whenever Macro Recorder runs. Click to switch it off (its key does nothing then)"
-                                : "off. Click: active now and every time Macro Recorder starts (with a key: the key works; without: runs once at start)",
-                     ax: "autorun") { e.setAutoRun(n, !auto) }
-                    .accessibilityValue(auto ? "on" : "off")
-            }
-            HStack(spacing: 6) {
-                Text("KEY").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(.off)
-                keyMenu(n)
-                Word(text: learning ? "PRESS NOW" : "PRESS", color: learning ? .amber : .sand,
-                     help: "the next key you press becomes its key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd", ax: "learn-key") { e.learnKey(n) }
-            }
+        HStack(spacing: 6) {
+            Word(text: "LOAD", color: loaded ? .on : .sand, help: "in the player, and its key plays it", ax: "load") { e.loadForTop(n) }
+                .accessibilityValue(loaded ? "on" : "off")
+            Word(text: "UNLOAD", color: loaded ? .sand : .off, help: "out of the player; its key does nothing until LOAD", ax: "unload") { e.unload(n) }
+            Word(text: "EDIT", help: "open in the script editor", ax: "edit-chosen") { edit(n) }
+            Spacer(minLength: 4)
+            Text("KEY").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(.off)
+            keyMenu(n)
         }
     }
     func chooserNote(_ n: String, _ loaded: Bool) -> some View {
-        let auto = e.isAutoRun(n)
-        let warn = s.triggers[n].map { $0.on ? FnRow.conflicts($0.mods, $0.key) : [] } ?? []
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(e.autoRunLine(n)).font(.system(size: 10, weight: auto ? .bold : .regular)).foregroundColor(auto ? .on : (loaded ? .on : .off))
-                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("autorun-tag")
-            ForEach(warn, id: \.self) { w in
-                Text("⚠ " + w).font(.system(size: 10)).foregroundColor(.amber).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    // MARK: v45, FUNCTION KEYS (Marko, 30.11.2026: "the whole row of functions available as macros ... define a hotkey,
-    // choose the function"): one row, a key and a function; MAKE writes the macro (FnKey "...") with AUTO-RUN on
-
-    var functionKeys: some View {
-        Section(title: "FUNCTION KEYS", hint: "Make a key do a top-row function instead (for example the brightness keys → keyboard light). It is a macro with AUTO-RUN: active whenever Macro Recorder runs; quit it and the keys are as before.") {
-            HStack(spacing: 6) {
-                Picker("", selection: $fkKey) {
-                    ForEach(Array(AdvancedView.FKEYS.dropFirst()) + FnRow.KEYS.map { $0.name }, id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
-                }.labelsHidden().pickerStyle(.menu).frame(maxWidth: .infinity).accessibilityIdentifier("fk-key")
-                Text("→").font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundColor(.off)
-                Picker("", selection: $fkFn) {
-                    ForEach(FnRow.FUNCTIONS.map { $0.id }, id: \.self) { (f: String) in Text(FnRow.function(f)?.label ?? f).tag(f) }
-                }.labelsHidden().pickerStyle(.menu).frame(maxWidth: .infinity).accessibilityIdentifier("fk-function")
-                Word(text: "MAKE", color: .on, help: "a new macro: this key does that function, AUTO-RUN on", ax: "fk-make") {
-                    fkNote = e.makeKeyReplacement(key: fkKey, function: fkFn, autoRun: true).1
-                }
-            }
-            if !fkNote.isEmpty { Text(fkNote).font(.system(size: 11)).foregroundColor(.amber).fixedSize(horizontal: false, vertical: true) }
-        }
+        let k = keyText(s.triggers[n])
+        let line: String = loaded ? (k.isEmpty ? "loaded; no key yet" : k + " plays it") : "unloaded: no key plays it"
+        return Text(line).font(.system(size: 10)).foregroundColor(loaded ? .on : .off)
     }
     var chooser: some View {
         let list = Macros.list()
