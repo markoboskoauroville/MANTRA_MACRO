@@ -110,7 +110,17 @@ struct DashRow {
 final class Dashboard {
     static let shared = Dashboard()
     let launched = Date()                      // the moment the app started: what "armed at login" is measured from
-    var sessionPaused = Set<String>()          // "hk:<macro>" paused from the Dashboard (visual triggers: VisualTriggerWatch.paused)
+    /// "hk:<macro>" paused from the Dashboard. v49: remembered in settings.json (pausedKeys), so what he paused stays paused after a
+    /// restart and every other armed macro plays again; PLAY arms (saved as on), PAUSE keeps it armed-but-held (saved), STOP is off (saved).
+    /// The app-wide PAUSE (PauseGate, menu) is a separate, temporary gate on top: it never touches this set.
+    /// (visual triggers: VisualTriggerWatch.paused)
+    var sessionPaused: Set<String> {
+        get { Set(e.settings.pausedHK.map { "hk:" + $0 }) }
+        set {
+            let n = Set(newValue.filter { $0.hasPrefix("hk:") }.map { String($0.dropFirst(3)) })
+            if n != e.settings.pausedHK { e.settings.pausedHK = n; e.settings.save() }
+        }
+    }
     var changedAt: [String: Date] = [:]
     private var e: Engine { Engine.shared }
 

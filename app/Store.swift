@@ -124,6 +124,7 @@ final class Settings {
     // v45 (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active"): the macros that are active
     // whenever the app runs. With a key: the key is armed at every start (LOAD by itself). Without a key: it runs once at start.
     var autorun = Set<String>()
+    var pausedHK = Set<String>()       // v49: macros paused in the Dashboard; remembered across restarts ("pausedKeys" in settings.json)
 
     static let SPEEDS = [0.5, 1, 2, 4, 8]
     static let DELAYS = [0, 0.25, 0.5, 1, 2]
@@ -160,6 +161,7 @@ final class Settings {
             }
         }
         autorun = Set((j["autorun"] as? [String]) ?? [])
+        pausedHK = Set((j["pausedKeys"] as? [String]) ?? [])
         visualTriggers = [:]
         if let t = j["visualTriggers"] as? [String: Any] {
             for (n, value) in t {
@@ -192,6 +194,7 @@ final class Settings {
         for (id, b) in keys { k[id] = ["mods": b.mods, "key": b.key] }
         j["keys"] = k
         j["triggers"] = triggers.mapValues { ["mods": $0.mods, "key": $0.key, "on": $0.on] as [String: Any] }
+        if pausedHK.isEmpty { j.removeValue(forKey: "pausedKeys") } else { j["pausedKeys"] = pausedHK.sorted() }
         if autorun.isEmpty { j.removeValue(forKey: "autorun") } else { j["autorun"] = autorun.sorted() }
         j["visualTriggers"] = visualTriggers.mapValues { ["image": $0.image, "on": $0.on] as [String: Any] }
         if j["current"] is NSNull { j.removeValue(forKey: "current") }
