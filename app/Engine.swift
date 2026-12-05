@@ -533,15 +533,15 @@ final class Engine: ObservableObject {
                     self.changed()
                     if job.usesInput && InputLock.shared.overrides != job.overrides {
                         done?(false, "overridden by Marko: he took the Mac back (TAKE OVER); the macro stopped at its next step", r.line)
-                        self.say("overridden by Marko", GREYC, 3)
+                        self.note = "overridden by Marko"      // v48: no pop-up at the end of a run
                         self.cancelQueued("cancelled after TAKE OVER")
                         return
                     }
                     done?(r.ok, r.ok ? nil : (stopped ? "stopped" : (r.message ?? "error")), r.line)
-                    if r.ok { self.say("done: " + name, GREYC, 1.2) }
+                    if r.ok { self.note = "done: " + name }      // v48 (5.12.2026): no "done" pop-up, the bar going away says it
                     else if !stopped {
                         self.lastError = (name, r.line, r.message ?? "error")
-                        self.say(r.message ?? "error", GREYC, 4)
+                        self.note = r.message ?? "error"      // v48: in the run log and the menu, no pop-up
                     }
                     self.resumeQueued()
                 }

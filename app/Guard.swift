@@ -311,7 +311,7 @@ final class GuardBook {
                 "not_replayed": skipped.map { $0.label }, "clicks": cs, "notice": line, "his_app_from": source,
                 "his_app_back": back.map { $0 as Any } ?? NSNull()]
         // the notice only when his hands did something; the log always
-        if !ks.isEmpty || !cs.isEmpty { Engine.shared.say(line, GREYC, 5) }
+        // v48 (5.12.2026): no notice when it lifts, only the log (Marko: "This extra message is unnecessary. It's redundant.")
         logLine(last)
         NSLog("[guard] %@", line)
     }

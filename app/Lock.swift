@@ -264,7 +264,7 @@ final class InputLock {
         try? FileManager.default.removeItem(atPath: markerPath)
         if wasOn {
             GuardBook.shared.caller = lockCaller.isEmpty ? (o.isEmpty ? who : o) : lockCaller        // v46: who asked, in the log
-            GuardBook.shared.finish(ended, restore: r, holder: o); BlobCenter.shared.lockReleased()  // v32: "You can use the computer now"
+            GuardBook.shared.finish(ended, restore: r, holder: o)      // v48: no "You can use the computer now" (the bar going away says it)
         }
         lockCaller = ""
     }
@@ -573,7 +573,7 @@ final class InputLock {
             GuardBook.shared.logLine(["what": text, "caller": lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller,
                                       "reason": "refused", "end": "refused", "notice": problem!])
             lockCaller = ""
-            Engine.shared.say(problem!, GREYC, 4)
+            NSLog("[guard] %@", problem!)          // v48: written in guard_log.jsonl, no pop-up
             return
         }
         guard AXIsProcessTrusted() else {
@@ -597,7 +597,7 @@ final class InputLock {
         state = .on
         try? (owner.isEmpty ? text : owner + ": " + text).write(toFile: markerPath, atomically: true, encoding: .utf8)   // v34: startupCheck
         visCheckAt = Date().addingTimeInterval(0.4)
-        if who == "CLAUDE" { BlobCenter.shared.lockTaken() }      // (Marko's own MACRO runs give no notice)  // v32: a pending "You can use the computer now" waits again
+        BlobCenter.shared.lockTaken()      // v48: only clears an old done blob, none is shown any more;      // (Marko's own MACRO runs give no notice)  // v32: a pending "You can use the computer now" waits again
         ticker?.invalidate()
         // v34: four ticks a second: the lease's idle drop, a gone holder and Escape held 1 s are felt within a quarter second
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
@@ -638,7 +638,7 @@ final class InputLock {
         // modifier state stale (seen in the 5.12.2026 tests), and a plain Escape must never end it. The tap's press is at once.
         if InputLock.chordDown() {
             if chordSince == nil { chordSince = now }
-            if now.timeIntervalSince(chordSince!) >= 1 { chordSince = nil; ended = "chord"; releaseAll("chord"); Engine.shared.say("⌃⌥⌘Esc: everything released, the macro stopped", ORANGEC, 4); return }
+            if now.timeIntervalSince(chordSince!) >= 1 { chordSince = nil; ended = "chord"; releaseAll("chord"); NSLog("[guard] lifted, no notice (v48)"); return }
         } else { chordSince = nil }
         // v46: the screen was locked (Touch ID / power key / ⌃⌘Q) while it held: his Mac, at once, and the macro stops
         if let why = InputLock.screenLockedReason() { ended = "screen-locked"; NSLog("[guard] %@: releasing", why); releaseAll("screen-locked"); return }
@@ -647,11 +647,11 @@ final class InputLock {
         if now > deadline {
             ended = "time"
             if runDepth > 0 { Engine.shared.stopInputRuns() }
-            off(); Engine.shared.say("input lock lifted: its time was up (watchdog)", GREYC, 3); return
+            off(); NSLog("[guard] lifted, no notice (v48)")", GREYC, 3); return
         }
         if beatEvery > 0 && now.timeIntervalSince(lastBeat) > beatEvery {
             NSLog("[guard] %@ stopped beating: lifting", owner); ended = "heartbeat"; off()
-            Engine.shared.say("input lock lifted: its holder stopped answering", GREYC, 3); return
+            NSLog("[guard] lifted, no notice (v48)"); return
         }
         tapGuard.lock()
         if !emergency, let t = tap, !CGEvent.tapIsEnabled(tap: t) { CGEvent.tapEnable(tap: t, enable: true) }
@@ -662,7 +662,7 @@ final class InputLock {
             if now.timeIntervalSince(lastActivity) > leaseIdle { ended = "idle"; off(); return }
             if now.timeIntervalSince(leaseStart) > leaseCap {
                 if !extended { extended = true; leaseCap = InputLock.HARD_MAX; NSLog("[guard] %@: lease renewed once (busy)", owner) }
-                else { ended = "cap"; off(); Engine.shared.say("input lock lifted: 90 s is the most one hold may last", GREYC, 3); return }
+                else { ended = "cap"; off(); NSLog("[guard] lifted, no notice (v48)"); return }
             }
         }
         // holding Escape takes over too, v46: ONLY for a holder that asked for it (esc_hold); by default Escape does nothing

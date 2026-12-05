@@ -134,7 +134,9 @@ final class BlobCenter {
         gate.taken(at: Date())
         if stack.clear(BlobRules.doneID) { close(BlobRules.doneID, animated: true); logID("closed", BlobRules.doneID, "the lock was taken again"); layout() }
     }
-    func lockReleased() { gate.released(at: Date()) }
+    // v48 (5.12.2026), Marko: "unnecessary is the pop-up that I can use my computer. I can see when Macro is using my computer and
+    // that's enough. When the banner is not there, I know I can use it." No end-of-lock blob any more: the bar alone says it.
+    func lockReleased() { }
 
     private func tick() {
         let now = Date()
