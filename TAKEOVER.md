@@ -204,3 +204,19 @@ is a no-op; `macro blob` itself stays for sessions), the menu-bar overlay notice
 ⌃⌥⌘Esc, keys-replayed summary, refused on lock screen) and at the end of a run (done, overridden, error: now only the window's
 note and the run log). Kept: the bar while the lock is on, and the Accessibility-missing notice (it needs his action).
 Everything stays in ~/.mantra_macro/guard_log.jsonl and run_log.jsonl.
+
+## The attention frame: `needmarko` (5.12.2026, tools/needmarko.py, no compile)
+Marko: "Anything that needs my attention, anything I need to do, you need to put in one frame. The top of the frame ... my task,
+what I need to do and why." and "You need to pop up in the BenQ window ... We do one spoon at a time. We don't miss anything."
+`needmarko --do "..." --why "..." [--app A] [--window-title T] [--profile P] [--tab T] [--point X,Y] [--wait-for CMD] [--timeout S]
+[--who W] [--id ID] [--steps file.json] [--once] [--no-wait]`; `update|next|done|cancel|wait|status <id>`, `list`, `log`.
+A pyobjc daemon (started by the first call, exits 30 s after the queue is empty, never at login) is the only drawer: four
+orange edge panels around the window (ignoresMouseEvents) and a dark bar inside the frame at the top (guard colours ORANGE/BARBG,
+the only panel that takes clicks: Done, Not now), optional ring (click-through). The window is moved with `macro win-move` onto
+the external display (built-in when none), fronted by `guard run --no-restore -- macro do WinActivate` (the guard otherwise gives
+his old app back), and put back (`win-move` to the saved frame, re-minimised, his previous app fronted) at the end. Queue:
+~/.mantra_macro/needmarko/queue.json under flock, one item shown at a time, Not now = back of the queue + 10 min, a new item
+waits while the input lock is on, items survive a restart. Log log.jsonl; daemon.out. Tested 5.12.2026 on the BenQ: message
+panel, TextEdit frame + ring, a macro click through the ring typed into TextEdit and the --wait-for closed it, window and
+frame restored, steps + update + next, two items one after the other; Done pressed by Marko's own hand twice.
+Next (v50 or later): the drawing moves into the app (the guard's overlay module), needmarko stays the client.
