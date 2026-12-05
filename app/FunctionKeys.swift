@@ -29,6 +29,7 @@ enum FnRow {
         FnFunction(id: "external-brightness-up", label: "External monitor brightness up", step: true),
         FnFunction(id: "keyboard-light-down", label: "Keyboard backlight down", step: true),
         FnFunction(id: "keyboard-light-up", label: "Keyboard backlight up", step: true),
+        FnFunction(id: "night", label: "Night: screens dark, keyboard light at its minimum (again = back)", step: false),
         FnFunction(id: "keyboard-light-max", label: "Keyboard backlight full", step: false),
         FnFunction(id: "keyboard-light-off", label: "Keyboard backlight off", step: false),
         FnFunction(id: "mission-control", label: "Mission Control", step: false),
@@ -107,6 +108,7 @@ enum FnRow {
         case "external-brightness-up": return external(1)
         case "keyboard-light-down": return light(MacBacklight.step(-1.0 / 16))
         case "keyboard-light-up": return light(MacBacklight.step(1.0 / 16))
+        case "night": return Night.toggle()
         case "keyboard-light-max": return light(MacBacklight.set(1))
         case "keyboard-light-off": return light(MacBacklight.set(0))
         case "mission-control": open("/System/Applications/Mission Control.app"); return "Mission Control"
@@ -279,6 +281,42 @@ enum MacScreen {
     }
 }
 
+/// ⌃⌥⌘F1, the night chord (Marko, 5.12.2026: "both the screen should go dark, and my keyboard should go to the minimum brightness ...
+/// It should work with this keyboard as well, not only G815"): the Mac screen to 0, every external monitor to its DDC minimum,
+/// the MacBook backlight to its lowest lit step (1/16), and G815 Lights' night API (the G815's own RGB, when it is attached).
+/// Again = the saved levels back. The levels are kept in ~/.mantra_macro/night.json so a restart does not lose them.
+enum Night {
+    private struct Saved: Codable { var kb: Float?; var screen: Float?; var ext: [String: Int] }
+    private static let file = NSHomeDirectory() + "/.mantra_macro/night.json"
+    private static func load() -> Saved? { (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } }
+    static var isOn: Bool { load() != nil }
+    private static func g815(_ on: Bool) {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "community.auroville.g815lights").isEmpty else { return }
+        DistributedNotificationCenter.default().postNotificationName(.init("community.auroville.g815lights.night"), object: nil,
+            userInfo: ["on": on ? "1" : "0"], deliverImmediately: true)
+    }
+    static func toggle() -> String {
+        if let s = load() {
+            let ext = ExternalScreen.setAll(s.ext.isEmpty ? nil : s.ext)
+            if let sc = s.screen { _ = MacScreen.set(Swift.max(sc, 0.25)) }           // never back into a dark screen
+            if let k = s.kb { _ = MacBacklight.set(k) }
+            g815(false)
+            try? FileManager.default.removeItem(atPath: file)
+            let t = "night off: screen " + String(Int(((s.screen ?? 0) * 100).rounded())) + " %, keyboard " + String(Int(((s.kb ?? 0) * 100).rounded())) + " %, external " + (s.ext.isEmpty ? "none" : ext)
+            Engine.shared.say(t, GREYC, 1.5)
+            return t
+        }
+        let s = Saved(kb: MacBacklight.get(), screen: MacScreen.get(), ext: ExternalScreen.snapshot())
+        if let d = try? JSONEncoder().encode(s) { try? d.write(to: URL(fileURLWithPath: file)) }
+        _ = MacScreen.set(0)
+        let ext = ExternalScreen.setAll(nil)
+        _ = MacBacklight.set(1.0 / 16)
+        g815(true)
+        let t = "night on: Mac screen 0 %, external " + (s.ext.isEmpty ? "none" : ext) + ", keyboard light 6 % (lowest lit step)"
+        return t
+    }
+}
+
 /// EVERY external monitor attached now (Marko, 5.12.2026: "universal control for an attached monitor to the HDMI out port",
 /// not only the BenQ): its own backlight over DDC/CI, through m1ddc (Homebrew; on this MacBook Pro M1 Pro the built-in HDMI
 /// port and USB-C both answer). Found again at each press (nothing keyed to a name, serial or display ID), its own maximum
@@ -336,6 +374,29 @@ enum ExternalScreen {
                 if run(["display", String(i), "set", "luminance", String(want)]) == nil { parts.append(name + " refused the write"); continue }
                 m.level = want; m.at = Date(); cache[uuid] = m
                 parts.append(name + " " + String(Int((Double(want) / Double(m.max) * 100).rounded())) + " %")
+            }
+            return parts.joined(separator: ", ")
+        }
+    }
+    /// every attached external monitor's level, by system UUID (the night chord keeps them to give them back)
+    static func snapshot() -> [String: Int] {
+        q.sync { () -> [String: Int] in
+            var r: [String: Int] = [:]
+            for (i, _, u) in attached() { if let c = run(["display", String(i), "get", "luminance"]).flatMap({ Int($0) }) { r[u] = c } }
+            return r
+        }
+    }
+    /// every attached external monitor to its saved level (by UUID), or to 0 (its DDC minimum) when none is given
+    static func setAll(_ levels: [String: Int]?) -> String {
+        q.sync { () -> String in
+            cache.removeAll()
+            let list = attached()
+            if list.isEmpty { return "no external monitor" }
+            var parts: [String] = []
+            for (i, name, u) in list {
+                let want = levels == nil ? 0 : (levels?[u] ?? -1)
+                if want < 0 { continue }
+                parts.append(name + (run(["display", String(i), "set", "luminance", String(want)]) != nil ? " " + String(want) : " does not answer DDC/CI"))
             }
             return parts.joined(separator: ", ")
         }
