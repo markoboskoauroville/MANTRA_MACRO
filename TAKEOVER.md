@@ -193,3 +193,11 @@ with MACRO_MAX_HOLD=3 and a long Sleep was stopped at 3 s (run_log "stopped"); k
 restart logged "crash" (on v46). NOT tested (no hands): real keyboard ⌃⌥⌘Esc against the system's ⌥⌘Esc Force Quit, Touch ID /
 power key locking the screen during a hold, Secure Input. v47 build: https://github.com/markoboskoauroville/MANTRA_MACRO/actions/runs/47507489656
 
+
+## v48 (5.12.2026): no message when the lock ends
+Marko: "unnecessary is the pop-up that I can use my computer. I can see when Macro is using my computer and that's enough. When
+the banner is not there, I know I can use it." Removed: the automatic "You can use the computer now" blob (BlobCenter.lockReleased
+is a no-op; `macro blob` itself stays for sessions), the menu-bar overlay notices at the end of a lock (watchdog, cap, heartbeat,
+⌃⌥⌘Esc, keys-replayed summary, refused on lock screen) and at the end of a run (done, overridden, error: now only the window's
+note and the run log). Kept: the bar while the lock is on, and the Accessibility-missing notice (it needs his action).
+Everything stays in ~/.mantra_macro/guard_log.jsonl and run_log.jsonl.
