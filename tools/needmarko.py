@@ -4,14 +4,24 @@ of him on the external display (the built-in one when none is attached), draws a
 the frame at the top, WHAT TO DO and WHY. He acts, presses Done (or the --wait-for test sees it), and the window goes
 back where it was. One request at a time; the rest wait in one queue shared by every session and worker.
 
-    needmarko --do "<what to do>" --why "<why>" [--app "Google Chrome"] [--window-title "Suno"] [--profile "Marko"]
-              [--point X,Y] [--wait-for "<shell test>"] [--timeout 1800] [--who "<who asks>"] [--id ID]
-              [--steps steps.json] [--once] [--no-wait]
-        prints one word when it ends: done | timeout | cancelled | dismissed (dismissed only with --once)
-        exit 0 done, 1 timeout, 2 cancelled/dismissed. --no-wait prints the id at once and returns.
-        No --app: a message panel with the same bar (e.g. "Put on headphones").
+    needmarko --do "<what to do>" --why "<why>" --app "Google Chrome" [--window-title "Suno"] [--tab "suno"] [--profile "Marko"]
+              [--see "<words visible in the window>"] [--point X,Y] [--wait-for "<shell test>"] [--timeout 1800]
+              [--who "<who asks>"] [--id ID] [--steps steps.json] [--once] [--no-wait]
+    needmarko --do "Put on the headphones" --why "..." --no-target "<why this is not on the screen>"   (a plain panel)
+        THE TOOL CHECKS THE TARGET (5.12.2026): --app is required (a step with no target is refused), plus --window-title
+        and/or --tab when the app has several windows or tabs (always for a browser). Before the frame is shown, and again
+        before each later step of --steps, needmarko verifies that the app runs on THIS Mac, a window matching
+        --window-title/--profile is on screen (not minimised, not on another Space), the --tab exists in a local Chrome
+        (chrometabs) or Firefox window, and, with --see, that those words are really visible in that window (screenshot
+        + Apple Vision OCR). If not it shows NOTHING, prints one line "TARGET NOT ON SCREEN: ..." and exits 3 (also with
+        --no-wait). Without --point, --see puts the ring on the found text.
+        --steps: a JSON list of {"do","why","wait_for","point","see"}; shown as Step 1 of N in the same frame.
+        prints one word when it ends: done | timeout | cancelled | dismissed (only with --once) | target-lost
+        exit 0 done, 1 timeout, 2 cancelled/dismissed, 3 target-lost or refused (not on screen), 4 usage.
+        --no-wait prints the id at once and returns. While the frame shows, the window is re-checked every ~10 s: if it is
+        gone the frame says so and the step fails back with target-lost.
         --point X,Y: a ring at that spot, in points from the window's top-left corner.
-        --steps: a JSON list of {"do","why","wait_for","point"}; shown as Step 1 of N in the same frame.
+    needmarko check <the same options>     only the verification: prints OK or the TARGET NOT ON SCREEN line (exit 0 / 3)
     needmarko update <id> [--do ...] [--why ...] [--wait-for ...] [--point X,Y]   change the text now (no flicker)
     needmarko next <id>        the caller's signal: this step is done, show the next (the last one ends the item: done)
     needmarko done <id>  /  needmarko cancel <id>
@@ -22,13 +32,16 @@ Not now does not lose the item: it goes to the back and comes round again after 
 While Macro Recorder's input lock is on, a new item waits (his clicks would be swallowed); one already up stays and says so.
 Code: MANTRA_MACRO tools/needmarko.py (5.12.2026). Data: ~/.mantra_macro/needmarko/ (queue.json, log.jsonl).
 """
-import fcntl, json, os, subprocess, sys, threading, time, urllib.request, uuid
+import fcntl, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request, uuid
 
 HOME = os.path.expanduser("~")
 D = os.path.join(HOME, ".mantra_macro", "needmarko")
 QF, QL, LOG, DLOCK, DOUT = (os.path.join(D, n) for n in ("queue.json", "queue.lock", "log.jsonl", "daemon.lock", "daemon.out"))
 MACRO = os.path.join(HOME, ".local", "bin", "macro")
 SNOOZE = 600
+RECHECK = float(os.environ.get("NEEDMARKO_RECHECK", "10"))    # seconds between the cheap "is the window still there" checks
+QUIET = bool(os.environ.get("NEEDMARKO_TEST"))                # tests only: no speech, no moving or fronting of the target window
+BROWSERS = ("chrome", "firefox", "safari", "brave", "arc", "edge", "opera", "vivaldi", "chromium")
 ACTIVE = ("waiting", "showing")
 os.makedirs(D, exist_ok=True)
 
@@ -69,7 +82,7 @@ def step_of(i):
     if s:
         k = min(i.get("step", 0), len(s) - 1)
         return s[k], k + 1, len(s)
-    return {"do": i["do"], "why": i.get("why", ""), "wait_for": i.get("wait_for"), "point": i.get("point")}, 1, 1
+    return {"do": i["do"], "why": i.get("why", ""), "wait_for": i.get("wait_for"), "point": i.get("point"), "see": i.get("see")}, 1, 1
 
 
 def finish(i, result):
@@ -77,7 +90,7 @@ def finish(i, result):
     try:
         with open(LOG, "a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "id": i["id"], "who": i.get("who"),
-                                "app": i.get("app"), "do": i["do"], "why": i.get("why"), "steps": len(i.get("steps") or []),
+                                "app": i.get("app"), "tab": i.get("tab"), "no_target": i.get("no_target"), "lost": i.get("lost_msg"), "do": i["do"], "why": i.get("why"), "steps": len(i.get("steps") or []),
                                 "result": result, "waited_s": round(time.time() - i["created"])}) + "\n")
     except Exception:
         pass
@@ -98,6 +111,176 @@ def advance(q, iid, force_done=False):
 def prune(q):
     cut = time.time() - 86400
     q["items"] = [i for i in q["items"] if i["state"] in ACTIVE or i.get("ended", 0) > cut]
+
+
+# ---------------------------------------------------------------- the check: is the target really on HIS screen?
+
+def onscreen_ids():
+    """window numbers that are on a screen of this Mac right now (excludes minimised windows and other Spaces)"""
+    import Quartz
+    info = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0) or []
+    return {int(d["kCGWindowNumber"]) for d in info}
+
+
+def running_apps():
+    import AppKit
+    return sorted({a.localizedName() for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications()
+                   if a.activationPolicy() == AppKit.NSApplicationActivationPolicyRegular and a.localizedName()})
+
+
+def q(s):
+    return "'" + str(s) + "'"
+
+
+def ocr_window(wid, app=None):
+    """capture one window (no sound, no shadow) and read it with Apple Vision. -> (lines, error); a line is (text, cand, obs)"""
+    import Quartz, Vision, Foundation
+    f = tempfile.mktemp(suffix=".png", prefix="needmarko-")
+    try:
+        subprocess.run(["screencapture", "-x", "-o", "-l", str(int(wid.lstrip("#"))), f], capture_output=True, timeout=20)
+        if not os.path.exists(f) or os.path.getsize(f) < 200:
+            if app:     # fall back on the macro tool's own capture
+                macro("capture-window", app, f)
+            if not os.path.exists(f) or os.path.getsize(f) < 200:
+                return [], "could not capture that window (Screen Recording permission?)"
+        src = Quartz.CGImageSourceCreateWithURL(Foundation.NSURL.fileURLWithPath_(f), None)
+        img = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+        req = Vision.VNRecognizeTextRequest.alloc().init()
+        req.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+        ok, err = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(img, {}).performRequests_error_([req], None)
+        if not ok:
+            return [], f"OCR failed: {err}"
+        out = []
+        for o in req.results() or []:
+            c = o.topCandidates_(1)
+            if c:
+                out.append((str(c[0].string()), c[0], o))
+        return out, None
+    except Exception as e:
+        return [], f"OCR failed: {e!r}"
+    finally:
+        try:
+            os.unlink(f)
+        except OSError:
+            pass
+
+
+def find_see(lines, text):
+    """-> (found, (nx, ny) centre of the words as fractions of the window, top-left origin, or None)"""
+    t = " ".join(text.lower().split())
+    for s, cand, o in lines:
+        i = s.lower().find(t)
+        if i >= 0:
+            try:
+                box, _ = cand.boundingBoxForRange_error_((i, len(t)), None)
+                r = (box or o).boundingBox()
+            except Exception:
+                r = o.boundingBox()
+            return True, (r.origin.x + r.size.width / 2, 1 - (r.origin.y + r.size.height / 2))
+    if t in " ".join(" ".join(s.lower().split()) for s, _, _ in lines):
+        return True, None
+    return False, None
+
+
+def see_check(w, text, app=None, tries=1):
+    """-> (ok, message, point-in-points-from-the-window's-top-left or None)"""
+    last = ""
+    for k in range(tries):
+        lines, err = ocr_window(w["id"], app)
+        if err:
+            return False, err, None
+        ok, nxy = find_see(lines, text)
+        if ok:
+            pt = [round(nxy[0] * w["w"]), round(nxy[1] * w["h"])] if nxy else None
+            return True, "", pt
+        last = "; ".join(repr(s[:40]) for s, _, _ in lines[:8]) or "no text at all"
+        if k < tries - 1:
+            time.sleep(1.2)
+    return False, f"words {q(text)} are not visible in that window; it shows: {last}", None
+
+
+def verify(spec, see=True, tries=1):
+    """The tool's own check that the target is on his screen. spec: app, window_title, profile, tab, see, no_target.
+    -> (ok, message, info) with info = {"window": {...}, "point": [x, y] or None}.  The message starts with TARGET NOT ON SCREEN:
+    (or TARGET NOT NAMED: when the request itself names no usable target)."""
+    NO, NN = "TARGET NOT ON SCREEN: ", "TARGET NOT NAMED: "
+    app, wt, prof, tab, seet = (spec.get(k) for k in ("app", "window_title", "profile", "tab", "see"))
+    if spec.get("no_target"):
+        if app or tab or wt or seet:
+            return False, NN + "--no-target cannot be combined with --app/--window-title/--tab/--see", {}
+        return True, "", {"plain": True}
+    if not app:
+        return False, NN + "no target: say --app (and --window-title and/or --tab), or --no-target \"<reason>\" for something that is not on the screen", {}
+    brow = any(b in app.lower() for b in BROWSERS)
+    if brow and not (tab or wt):
+        return False, NN + f"{app} is a browser: say which tab (--tab) or window (--window-title)", {}
+    names = running_apps()
+    wl = win_list()
+    owners = {w["app"] for w in wl}
+    al = app.lower()
+    if al not in {n.lower() for n in names} and al not in {n.lower() for n in owners}:
+        return False, NO + f"{app} is not running on this Mac; running: " + ", ".join(q(n) for n in names), {}
+    on = onscreen_ids()
+    mine = [w for w in wl if w["app"].lower() == al and w["w"] > 50 and w["h"] > 50]
+    vis = [w for w in mine if int(w["id"].lstrip("#")) in on and not w["min"]]
+    hidden = [w for w in mine if w not in vis]
+
+    def titles(ws):
+        return ", ".join(q(w["title"][:60]) for w in ws) or "none"
+    tabinfo = None
+    need = (wt or "").lower()
+    if tab and "chrome" in al:
+        try:
+            found = json.loads(subprocess.run(["chrometabs", "find", tab, "--json"], capture_output=True, text=True, timeout=30).stdout or "[]")
+            allt = json.loads(subprocess.run(["chrometabs", "list", "--json"], capture_output=True, text=True, timeout=30).stdout or "[]")
+        except Exception as e:
+            return False, NO + f"could not ask Chrome for its tabs ({e!r})", {}
+        if not found:
+            return False, NO + f"no Chrome tab matching {q(tab)}; open Chrome windows: " + (", ".join(q(t["title"][:60]) for t in allt) or "none"), {}
+        tabinfo = found[0]
+        if tabinfo.get("active"):
+            need = need or tabinfo["title"].lower()[:50]
+        prof = prof or tabinfo.get("profile") or ""
+    elif tab:      # Firefox, Safari, others: no tab API, the window title is the active tab's title
+        need = need or tab.lower()
+    prof_l = (prof or "").lower()
+    cands = [w for w in vis if need in w["title"].lower() and prof_l in w["title"].lower()]
+    if not cands:
+        what = f"{app} window" + (f" titled {q(wt or tab)}" if (wt or tab) and not tabinfo else "") + (f" for the tab {q(tab)}" if tabinfo else "")
+        extra = ""
+        h2 = [w for w in hidden if need in w["title"].lower() and prof_l in w["title"].lower()]
+        if h2:
+            extra = " (it exists but is minimised or on another Space: " + titles(h2) + ")"
+        return False, NO + f"no {what} on screen{extra}; {app} windows on screen: " + titles(vis), {}
+    if not (tab or wt or prof) and len(vis) > 1:
+        return False, NN + f"{app} has {len(vis)} windows on screen ({titles(vis)}): say --window-title or --tab", {}
+    cands.sort(key=lambda w: (w["z"] == 0, w["z"]))
+    w = cands[0]
+    info = {"window": w, "tabinfo": tabinfo, "point": None}
+    if seet and see:
+        if tabinfo and not tabinfo.get("active"):
+            info["see_pending"] = True      # that tab is not in front yet: its words are checked after the tab is brought up
+            return True, "", info
+        ok, msg, pt = see_check(w, seet, app, tries)
+        if not ok:
+            return False, NO + f"in {app} window {q(w['title'][:60])}: " + msg, info
+        info["point"] = pt
+    return True, "", info
+
+
+def spec_of(a):
+    return {"app": a.app, "window_title": a.window_title, "profile": a.profile, "tab": a.tab, "see": a.see, "no_target": a.no_target}
+
+
+def refuse(msg, spec, who=""):
+    print(msg)
+    try:
+        with open(LOG, "a") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "who": who, "app": spec.get("app"), "tab": spec.get("tab"),
+                                "window_title": spec.get("window_title"), "result": "refused", "why": msg}) + "\n")
+    except Exception:
+        pass
+    return 3
 
 # ---------------------------------------------------------------- the daemon: the only process that draws
 
@@ -149,6 +332,16 @@ def win_list():
                             "h": float(p[5]), "z": int(p[7]), "id": p[8], "min": len(p) > 9 and "minimized" in p[9]})
             except ValueError:
                 pass
+    try:       # macro's list is Accessibility only: add the on-screen windows it does not know (accessory apps, tools)
+        import Quartz
+        have = {w["id"] for w in out}
+        for d in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0) or []:
+            b, wid = d["kCGWindowBounds"], "#%d" % d["kCGWindowNumber"]
+            if d.get("kCGWindowLayer") == 0 and wid not in have and b["Width"] > 50 and b["Height"] > 50 and d.get("kCGWindowName"):
+                out.append({"app": d.get("kCGWindowOwnerName", ""), "title": d["kCGWindowName"], "x": b["X"], "y": b["Y"], "w": b["Width"],
+                            "h": b["Height"], "z": 1, "id": wid, "min": False})
+    except Exception:
+        pass
     return out
 
 
@@ -334,9 +527,14 @@ def daemon():
                 meta += f"  ·  asked by {i['who']}"
             if i.get("note"):
                 meta += f"  ·  {i['note']}"
+            if i.get("no_target"):
+                meta += f"  ·  PLAIN PANEL, nothing to find on the screen: {i['no_target']}"
             if self.lockflag:
                 meta += "  ·  Macro is working: wait for its bar to go"
             new = (meta, st.get("do", ""), ("Why: " + st["why"]) if st.get("why") else "")
+            if i["state"] == "target-lost":
+                new = ("THE WINDOW IS GONE  ·  this step failed (target-lost)", "The window this step needed is no longer on the screen.",
+                       "Was: " + st.get("do", ""))
             if new != getattr(self, "shown_text", None):
                 self.shown_text = new
                 self.meta.setStringValue_(new[0]); self.dol.setStringValue_(new[1]); self.why.setStringValue_(new[2])
@@ -366,13 +564,26 @@ def daemon():
                 return
             if self.cur:
                 i = find(q, self.cur)
+                if i and i["state"] == "target-lost":      # say so for a few seconds, then go
+                    if not getattr(self, "gone_at", None):
+                        self.gone_at = now; self.text(i, q)
+                        for e in self.edges + [self.ring]:
+                            e.orderOut_(None)
+                    elif now - self.gone_at > 3:
+                        self.gone_at = None; self.end(i)
+                    return
                 if not i or i["state"] != "showing":
                     self.end(i)
                     return
                 st = self.text(i, q)
                 if i.get("rev", 0) != self.rev:
+                    if self.rev >= 0 and i.get("step", 0) != getattr(self, "laststep", 0):
+                        self.step_check(i)
+                    self.laststep = i.get("step", 0)
                     self.rev = i.get("rev", 0); self.speak(st.get("do", ""))
                 self.follow(st)
+                if self.wid and now - getattr(self, "lastcheck", 0) >= RECHECK:
+                    self.lastcheck = now; self.recheck(i)
                 return
             act = [i for i in q["items"] if i["state"] in ACTIVE]
             if not act:
@@ -385,6 +596,44 @@ def daemon():
             ready = sorted([i for i in act if i.get("snooze_until", 0) <= now], key=lambda i: (i.get("order", 0), i["created"]))
             if ready:
                 self.start(ready[0]["id"])
+
+        def lost(self, iid, msg):
+            def f(q):
+                i = find(q, iid)
+                if i and i["state"] in ACTIVE:
+                    i["lost_msg"] = msg; finish(i, "target-lost")
+            mutate(f)
+
+        def recheck(self, i):      # cheap: is the window still there? (no OCR)
+            wid, app = self.wid, i.get("app")
+            info = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, int(wid.lstrip("#")))
+            gone = not info
+            if not gone:
+                gone = not (info[0].get("kCGWindowIsOnscreen") or info[0].get("kCGWindowAlpha", 1) == 0)
+            if not gone and app:
+                gone = app.lower() not in {a.localizedName().lower() for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications() if a.localizedName()}
+            self.misses = (getattr(self, "misses", 0) + 1) if gone else 0
+            if gone and (not info or self.misses >= 2):
+                self.lost(i["id"], f"TARGET NOT ON SCREEN: the {app} window {wid} is gone (closed, minimised or moved to another Space)")
+
+        def step_check(self, i):   # before each later step: the target still there, and its --see words
+            st = step_of(i)[0]; spec = {k: i.get(k) for k in ("app", "window_title", "profile", "tab")}
+            spec["see"] = st.get("see")
+            if not spec["app"]:
+                return
+            iid, k = i["id"], i.get("step", 0)
+
+            def go():
+                ok, msg, info = verify(spec, tries=2)
+                if not ok:
+                    self.lost(iid, msg); return
+                if info.get("point") and not st.get("point"):
+                    def setp(q):
+                        x = find(q, iid)
+                        if x and x.get("steps") and x.get("step", 0) == k:
+                            x["steps"][k]["point"] = info["point"]; x["rev"] = x.get("rev", 0) + 1
+                    mutate(setp)
+            threading.Thread(target=go, daemon=True).start()
 
         def follow(self, st):
             pt = st.get("point")
@@ -421,24 +670,30 @@ def daemon():
             print(time.strftime("%H:%M:%S"), "show", i["id"], flush=True)
             front = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
             prev = front.localizedName() if front else None
-            w, note = None, None
-            if i.get("app"):
-                if i.get("tab"):
+            w, note, spec = None, None, {k: i.get(k) for k in ("app", "window_title", "profile", "tab", "see", "no_target")}
+            if not i.get("no_target"):
+                ok, msg, info = verify(spec, see=False)       # again, now: the target must still be on his screen
+                if not ok:
+                    self.lost(i["id"], msg); AppHelper.callAfter(self.ended, i["id"]); return
+                if i.get("tab") and not QUIET:
                     subprocess.run(["chrometabs", "go", i["tab"]], capture_output=True, timeout=30)
-                w = pick_window(i)
-                if not w:
-                    note = f"window not found: {i['app']} {i.get('window_title') or ''}".strip()
+                    time.sleep(0.4)
+                    ok, msg, info = verify(spec, see=False)
+                    if not ok:
+                        self.lost(i["id"], msg); AppHelper.callAfter(self.ended, i["id"]); return
+                w = info["window"]
             s = target_screen(); vx, vy, vw, vh = vis_cg(s)
             saved = None
             if w:
                 saved = {"id": w["id"], "x": w["x"], "y": w["y"], "w": w["w"], "h": w["h"], "min": w["min"]}
-                if w["min"]:
+                if w["min"] and not QUIET:
                     macro("win-restore", w["id"])
                 m = 30
                 ww, wh = min(vw - 2 * m - 2 * B, 1800), min(vh - 2 * m - BAR - 2 * B, 1250)
                 wx, wy = vx + (vw - ww) / 2, vy + BAR + B + m + (vh - 2 * m - BAR - 2 * B - wh) / 2
-                macro("win-move", str(int(wx)), str(int(wy)), str(int(ww)), str(int(wh)), w["id"])
-                macro("win-top", w["id"])
+                if not QUIET:
+                    macro("win-move", str(int(wx)), str(int(wy)), str(int(ww)), str(int(wh)), w["id"])
+                    macro("win-top", w["id"])
 
             def save(q):
                 x = find(q, i["id"])
@@ -447,15 +702,30 @@ def daemon():
                     if note:
                         x["note"] = note
             mutate(save)
+            if w and i.get("see"):      # the words must be there now, in the window as it stands in front of him (the frame is not up yet)
+                w2 = next((x for x in win_list() if x["id"] == w["id"]), w)
+                if not QUIET:
+                    front_app(i["app"]); macro("win-top", w["id"])
+                ok, msg, pt = see_check(w2, step_of(i)[0].get("see") or i["see"], i["app"], tries=3)
+                if not ok:
+                    if saved and not QUIET:
+                        macro("win-move", str(int(saved["x"])), str(int(saved["y"])), str(int(saved["w"])), str(int(saved["h"])), saved["id"])
+                    self.lost(i["id"], "TARGET NOT ON SCREEN: " + msg); AppHelper.callAfter(self.ended, i["id"]); return
+                if pt and not step_of(i)[0].get("point"):
+                    def setp(q):
+                        x = find(q, i["id"])
+                        if x:
+                            (x["steps"][x.get("step", 0)] if x.get("steps") else x)["point"] = pt
+                    mutate(setp)
             AppHelper.callAfter(self.shown, i["id"], w["id"] if w else None, (vx, vy, vw, vh))
-            if w:      # the frame is up already; fronting goes through the guard, which waits for his still moment
+            if w and not QUIET:      # the frame is up already; fronting goes through the guard, which waits for his still moment
                 front_app(i["app"])
                 macro("win-top", w["id"])
 
         def shown(self, iid, wid, v):
             print(time.strftime("%H:%M:%S"), "shown", iid, wid, flush=True)
             self.busy = False
-            self.build(); self.wid = wid
+            self.build(); self.wid = wid; self.lastcheck = time.time(); self.misses = 0; self.gone_at = None; self.laststep = 0
             if not wid:
                 vx, vy, vw, vh = v
                 self.msgrect = (vx + (vw - 1000) / 2, vy + (vh - BAR) / 2 - 40, 1000, 0)
@@ -469,12 +739,12 @@ def daemon():
 
             def back():
                 print(time.strftime("%H:%M:%S"), "end", iid, (i or {}).get("state"), (i or {}).get("saved"), (i or {}).get("prev_app"), flush=True)
-                if i and i.get("saved"):
+                if i and i.get("saved") and not QUIET:
                     s = i["saved"]
                     macro("win-move", str(int(s["x"])), str(int(s["y"])), str(int(s["w"])), str(int(s["h"])), s["id"])
                     if s.get("min"):
                         macro("win-minimize", s["id"])
-                if i and i.get("prev_app") and i.get("prev_app") != i.get("app"):
+                if i and i.get("prev_app") and i.get("prev_app") != i.get("app") and not QUIET:
                     front_app(i["prev_app"])
                 AppHelper.callAfter(self.ended, iid)
             threading.Thread(target=back, daemon=True).start()
@@ -489,7 +759,7 @@ def daemon():
                         subprocess.Popen(["langsay", "en", words], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except Exception:
                     pass
-            if words:
+            if words and not QUIET:
                 threading.Thread(target=go, daemon=True).start()
 
     def watcher(ctl):      # the wait-for tests and the input lock, off the main thread
@@ -524,7 +794,7 @@ def daemon():
 
 # ---------------------------------------------------------------- the commands
 
-WORD = {"done": 0, "timeout": 1, "cancelled": 2, "dismissed": 2}
+WORD = {"done": 0, "timeout": 1, "cancelled": 2, "dismissed": 2, "target-lost": 3}
 
 
 def wait(iid, timeout=None):
@@ -534,7 +804,10 @@ def wait(iid, timeout=None):
         if not i:
             print("cancelled"); return 2
         if i["state"] not in ACTIVE:
-            print(i["state"]); return WORD.get(i["state"], 2)
+            print(i["state"])
+            if i.get("lost_msg"):
+                print(i["lost_msg"], file=sys.stderr)
+            return WORD.get(i["state"], 2)
         if i["state"] == "waiting" and not daemon_alive():
             ensure_daemon()
         if timeout and time.time() - t0 > timeout:
@@ -605,7 +878,8 @@ def main(argv):
         except FileNotFoundError:
             pass
         return 0
-    if cmd == "ask":
+    check_only = cmd == "check"
+    if cmd in ("ask", "check"):
         argv = argv[1:]
     p = argparse.ArgumentParser(prog="needmarko")
     p.add_argument("--do"); p.add_argument("--why", default=""); p.add_argument("--app"); p.add_argument("--window-title")
@@ -613,19 +887,28 @@ def main(argv):
     p.add_argument("--timeout", type=float, default=1800); p.add_argument("--who", default=os.environ.get("NEEDMARKO_WHO", ""))
     p.add_argument("--id"); p.add_argument("--steps"); p.add_argument("--once", action="store_true")
     p.add_argument("--no-wait", action="store_true")
+    p.add_argument("--see"); p.add_argument("--no-target", metavar="REASON")
     a = p.parse_args(argv)
     steps = json.load(open(a.steps)) if a.steps else []
     for s in steps:
         if "point" in s and isinstance(s["point"], str):
             s["point"] = point(s["point"])
-    if not a.do and not steps:
+    if not a.do and not steps and not check_only:
         p.error("--do or --steps is needed")
+    spec = spec_of(a)
+    if not spec["see"] and steps and steps[0].get("see"):
+        spec["see"] = steps[0]["see"]
+    ok, msg, _ = verify(spec, tries=2)
+    if not ok:
+        return refuse(msg, spec, a.who)
+    if check_only:
+        print("OK"); return 0
     iid = a.id or "nm-" + uuid.uuid4().hex[:6]
     now = time.time()
     item = {"id": iid, "who": a.who, "app": a.app, "window_title": a.window_title, "profile": a.profile, "tab": a.tab,
             "do": a.do or steps[0].get("do", ""), "why": a.why, "wait_for": a.wait_for, "point": point(a.point),
             "steps": steps, "step": 0, "rev": 0, "once": a.once, "created": now, "state": "waiting",
-            "deadline": now + a.timeout if a.timeout else None}
+            "deadline": now + a.timeout if a.timeout else None, "see": a.see, "no_target": a.no_target}
 
     def add(q):
         if find(q, iid) and find(q, iid)["state"] in ACTIVE:

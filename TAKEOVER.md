@@ -219,4 +219,8 @@ his old app back), and put back (`win-move` to the saved frame, re-minimised, hi
 waits while the input lock is on, items survive a restart. Log log.jsonl; daemon.out. Tested 5.12.2026 on the BenQ: message
 panel, TextEdit frame + ring, a macro click through the ring typed into TextEdit and the --wait-for closed it, window and
 frame restored, steps + update + next, two items one after the other; Done pressed by Marko's own hand twice.
+5.12.2026 night: the tool refuses a target it cannot see. `--app` required (browsers: +`--tab`/`--window-title`), `--no-target "<reason>"`
+for plain panels, `--see "<words>"` (screencapture + Vision OCR, ring on the found text), `needmarko check <options>` (OK or
+`TARGET NOT ON SCREEN: ...`, exit 3), re-check every ~10 s while showing, result word `target-lost`. Env for tests only:
+NEEDMARKO_TEST=1 (no speech, no moving/fronting), NEEDMARKO_RECHECK=<s>. Why: a Suno human-check frame sat 20 min for a page on the cloud VM.
 Next (v50 or later): the drawing moves into the app (the guard's overlay module), needmarko stays the client.
