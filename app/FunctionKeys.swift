@@ -23,6 +23,10 @@ enum FnRow {
     static let FUNCTIONS: [FnFunction] = [
         FnFunction(id: "brightness-down", label: "Display brightness down", step: true),
         FnFunction(id: "brightness-up", label: "Display brightness up", step: true),
+        FnFunction(id: "screen-brightness-down", label: "Mac screen brightness down", step: true),
+        FnFunction(id: "screen-brightness-up", label: "Mac screen brightness up", step: true),
+        FnFunction(id: "external-brightness-down", label: "External monitor brightness down", step: true),
+        FnFunction(id: "external-brightness-up", label: "External monitor brightness up", step: true),
         FnFunction(id: "keyboard-light-down", label: "Keyboard backlight down", step: true),
         FnFunction(id: "keyboard-light-up", label: "Keyboard backlight up", step: true),
         FnFunction(id: "keyboard-light-max", label: "Keyboard backlight full", step: false),
@@ -97,6 +101,10 @@ enum FnRow {
         switch id.lowercased() {
         case "brightness-down": postAux(3); return "display brightness down"
         case "brightness-up": postAux(2); return "display brightness up"
+        case "screen-brightness-down": return screen(MacScreen.step(-1.0 / 16), "Mac screen")
+        case "screen-brightness-up": return screen(MacScreen.step(1.0 / 16), "Mac screen")
+        case "external-brightness-down": return external(-1)
+        case "external-brightness-up": return external(1)
         case "keyboard-light-down": return light(MacBacklight.step(-1.0 / 16))
         case "keyboard-light-up": return light(MacBacklight.step(1.0 / 16))
         case "keyboard-light-max": return light(MacBacklight.set(1))
@@ -117,6 +125,20 @@ enum FnRow {
         case "volume-up": postAux(0); return "volume up"
         default: return "no function " + id
         }
+    }
+    /// a screen level (0...1 for the Mac, 0...100 for the external one) as a short line and a grey note
+    private static func screen(_ v: Float?, _ name: String) -> String {
+        guard let v = v else { return "no " + name + " brightness answer (DisplayServices)" }
+        let t = name + " brightness \(Int((name == "Mac screen" ? v * 100 : v).rounded())) %"
+        Engine.shared.say(t, GREYC, 0.9)
+        return t
+    }
+    /// the external monitors; no monitor = nothing, and the key is still taken (it never falls through to the Mac screen)
+    private static func external(_ dir: Int) -> String {
+        guard let t = ExternalScreen.step(dir) else { return "no external monitor attached: nothing changed" }
+        if t.contains("does not answer") || t.contains("refused") || t.contains("not installed") { RunLog.shared.add(["event": "external_brightness", "note": t]) }
+        Engine.shared.say(t, GREYC, 0.9)
+        return t
     }
     private static func light(_ v: Float?) -> String {
         guard let v = v else { return "no keyboard backlight on this Mac" }
@@ -228,6 +250,105 @@ enum MacBacklight {
     static func step(_ delta: Float) -> Float? {
         guard let now = get() else { return nil }
         return set((now * 16).rounded() / 16 + delta)
+    }
+}
+
+/// the Mac's own screen: DisplayServices (private, works on Apple Silicon without BetterDisplay), 0...1, 1/16 steps
+enum MacScreen {
+    private typealias Get = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
+    private typealias Put = @convention(c) (UInt32, Float) -> Int32
+    private static let lib = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    private static var builtin: UInt32? {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16); var n: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &n) == .success else { return nil }
+        return ids.prefix(Int(n)).first { CGDisplayIsBuiltin($0) != 0 }
+    }
+    static func get() -> Float? {
+        guard let l = lib, let sym = dlsym(l, "DisplayServicesGetBrightness"), let d = builtin else { return nil }
+        var f: Float = -1
+        return unsafeBitCast(sym, to: Get.self)(d, &f) == 0 ? f : nil
+    }
+    static func set(_ v: Float) -> Float? {
+        guard let l = lib, let sym = dlsym(l, "DisplayServicesSetBrightness"), let d = builtin else { return nil }
+        let x = max(0, min(1, v))
+        return unsafeBitCast(sym, to: Put.self)(d, x) == 0 ? x : nil
+    }
+    static func step(_ delta: Float) -> Float? {
+        guard let now = get() else { return nil }
+        return set((now * 16).rounded() / 16 + delta)
+    }
+}
+
+/// EVERY external monitor attached now (Marko, 5.12.2026: "universal control for an attached monitor to the HDMI out port",
+/// not only the BenQ): its own backlight over DDC/CI, through m1ddc (Homebrew; on this MacBook Pro M1 Pro the built-in HDMI
+/// port and USB-C both answer). Found again at each press (nothing keyed to a name, serial or display ID), its own maximum
+/// is read from the reply, a step is max/16 (at least 1), all external monitors move together, each from its own level.
+/// None attached: nothing happens (the key does not fall through). One that does not answer DDC: skipped, a line in the log.
+enum ExternalScreen {
+    private static let q = DispatchQueue(label: "macro.ddc")
+    private struct Mon { var index: Int; var name: String; var max: Int; var level: Int; var at: Date }
+    private static var cache: [String: Mon] = [:]            // by system UUID, only to save reads while a key repeats
+    static var tool: String? { ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"].first { FileManager.default.isExecutableFile(atPath: $0) } }
+    private static func run(_ args: [String]) -> String? {
+        guard let t = tool else { return nil }
+        let p = Process(); p.executableURL = URL(fileURLWithPath: t); p.arguments = args
+        let o = Pipe(); p.standardOutput = o; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    }
+    /// (index, name, uuid) of every attached display that is not the built-in panel
+    static func attached() -> [(Int, String, String)] {
+        guard let out = run(["display", "list", "detailed"]) else { return [] }
+        var res: [(Int, String, String)] = []
+        var idx: Int?, name = "", uuid = ""
+        for l in out.components(separatedBy: "\n") {
+            if l.hasPrefix("["), let e = l.firstIndex(of: "]") {
+                idx = Int(l[l.index(after: l.startIndex)..<e])
+                let rest = l[l.index(after: e)...].trimmingCharacters(in: .whitespaces)
+                name = rest.components(separatedBy: " (").first ?? rest
+                uuid = rest.components(separatedBy: "(").last?.replacingOccurrences(of: ")", with: "") ?? rest
+            }
+            if l.contains("IO Location"), !l.contains("/disp0@"), let i = idx { res.append((i, name, uuid)) }
+        }
+        return res
+    }
+    private static func monitor(_ i: Int, _ name: String, _ uuid: String) -> Mon? {
+        if let m = cache[uuid], m.index == i, Date().timeIntervalSince(m.at) < 5 { return m }
+        guard let mx = run(["display", String(i), "max", "luminance"]).flatMap({ Int($0) }), mx > 0,
+              let cur = run(["display", String(i), "get", "luminance"]).flatMap({ Int($0) }) else { return nil }
+        return Mon(index: i, name: name, max: mx, level: cur, at: Date())
+    }
+    /// steps every attached external monitor by `direction` (-1 / +1); returns the line to say, nil when none is attached
+    static func step(_ direction: Int) -> String? {
+        q.sync { () -> String? in
+            guard tool != nil else { return "external monitor brightness: m1ddc is not installed (brew install m1ddc)" }
+            let list = attached()
+            if list.isEmpty { return nil }
+            var parts: [String] = []
+            for (i, name, uuid) in list {
+                guard var m = monitor(i, name, uuid) else {
+                    parts.append(name + " does not answer DDC/CI"); continue            // skipped, said in the line and the log
+                }
+                let st = Swift.max(1, Int((Double(m.max) / 16).rounded()))
+                let grid = Int((Double(m.level) / Double(st)).rounded()) * st
+                let want = Swift.max(0, Swift.min(m.max, grid + direction * st))
+                if run(["display", String(i), "set", "luminance", String(want)]) == nil { parts.append(name + " refused the write"); continue }
+                m.level = want; m.at = Date(); cache[uuid] = m
+                parts.append(name + " " + String(Int((Double(want) / Double(m.max) * 100).rounded())) + " %")
+            }
+            return parts.joined(separator: ", ")
+        }
+    }
+    /// each monitor's own answer (name, level, max), for tests
+    static func read() -> [(String, Int, Int)] {
+        q.sync { () -> [(String, Int, Int)] in
+            var out: [(String, Int, Int)] = []
+            for (i, name, _) in attached() {
+                if let mx = run(["display", String(i), "max", "luminance"]).flatMap({ Int($0) }), let c = run(["display", String(i), "get", "luminance"]).flatMap({ Int($0) }) { out.append((name, c, mx)) }
+            }
+            return out
+        }
     }
 }
 

@@ -1,5 +1,8 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+## 5.12.2026, v49: the three brightness pairs on Fn + F1 / F2
+Marko: "if I press Fn and Control at the same time, then F1 and F2 are acting as the screen's brightness ... Second screen: function Option ... This channel is for any attached monitor to the HDMI out port, not only for BenQ." Key replacements (AUTO-RUN, exact modifier match, repeat while held): **Fn+F1/F2** = keyboard backlight (CoreBrightness, 1/16), **Fn+Ctrl+F1/F2** = the Mac's own screen (`screen-brightness-down|up`, DisplayServices, 1/16), **Fn+Option+F1/F2** = every attached external monitor (`external-brightness-down|up`, DDC/CI through m1ddc, `brew install m1ddc`; a step is the monitor's own max/16, read from its reply; none attached = nothing, the key is still taken; a monitor that does not answer = skipped and logged as external_brightness). Why the screen keys had stopped: they were never Macro Recorder's, BetterDisplay did them and it no longer runs (not a login item, Clean Start). Macros: "Brightness − key (⌃ Fn+F1) to Mac screen brightness down" and so on; list them with `macro keyremap`. Do not undo this layout.
+
 ## 13.11.2026: the Linux build is the second location's hand (v3)
 Marko: "Macro Recorder needs to be translated to Linux, exactly the same as here." linux-v1/v2 (GTK + xdotool, the script language, the inbox) were
 already on the VM (mantra-macro.service, DISPLAY=:1). v3 adds `linux/mantra_macro/verbs.py` and the `macro` words of the Mac, same arguments:

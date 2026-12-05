@@ -374,3 +374,8 @@ Chrome's own full-screen Spaces (only the throwaway window).
 6. **Sleep in a run is scaled by the playback speed** (Sleep 8000 took 2 s): a watchdog test needs a long Sleep.
 7. Secure Input hides keys from every tap, so the lock over it holds only the mouse (a password field always gets his keys); the lock
    screen and the login window refuse the lock and every run that uses input.
+
+## v49 (5.12.2026): screen brightness keys
+1. The media key arrives with the real modifier flags, so ctrl and alt entries beside the plain one never leak: the tap needs an exact set match (Fn itself is not counted).
+2. The Mac screen is DisplayServicesGetBrightness/SetBrightness (private, no BetterDisplay); an external monitor is DDC/CI only (m1ddc), found again at each press and read for its own maximum; software dimming is not brightness and is never used.
+3. DDC works on this MacBook Pro M1 Pro over the built-in HDMI port (BenQ read, written, read back). Other Apple Silicon Macs (e.g. Mac mini HDMI) may not answer: then the key does nothing and the log says so.
