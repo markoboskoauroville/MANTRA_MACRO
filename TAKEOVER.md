@@ -176,8 +176,8 @@ Install as for v34: `gh release download v45`, unzip, `codesign --force --deep -
 Marko, 5.12.2026: "make sure when Macro Recorder is working or clicking, my inputs are disabled so I cannot stop it. It needs to
 do its work without me ever stopping it." (A comic-art worker saved Gemini images; his mouse and keys interfered and he clicked
 Save himself.) Lock.swift: a stray key or click never ends a lock: Escape does nothing (only a holder that sends esc_hold), the
-bar's button reads HOLD 3 s TO STOP and must be held 3 s (an AX press stays immediate). Ways out: ⌃⌥⌘Esc (tap press and the
-hardware key state, read four times a second), STOP held 3 s, POST /release-all (`macro release-all`, `guard release-all`), a
+bar's button reads HOLD 3 s TO STOP and must be held 3 s (an AX press stays immediate). Ways out: ⌃⌥⌘Esc (the tap's press at once;
+the hardware key state as a backup, held 1 s since v47), STOP held 3 s, POST /release-all (`macro release-all`, `guard release-all`), a
 locked screen, the watchdog. Watchdog: a run gets its known length with room, at least 60 s, or its own `; max-hold: N`
 (MACRO_MAX_HOLD=N for `macro do`); a guard lease 60 s renewed once to 90 s, or `max_hold` N (`guard begin --max-hold N`); nothing
 beyond 300 s (runs were 600 s until v45). The watchdog and the emergency STOP the runs that use input (Engine.stopInputRuns), so
@@ -186,4 +186,10 @@ only the mouse is held (keys are hidden from every tap by macOS). A run ends its
 carry caller and end (done / watchdog / emergency / takeover / crash / screen-locked / refused). GET /status: holder,
 watchdog_left, emergency, escape_ends, refused, secure_input. `macro status` (= lock-status) and `macro release-all` over HTTP.
 MACRO_SKILLS macdialog takes the guard before waiting for the panel.
+Tested on the installed v47 (5.12.2026, scratchpad locktest.py, events posted with a test marker, harmless only): his mouse and
+Shift swallowed; max_hold 3 watchdog lifted it; Escape held 1.8 s did not end it; posted ⌃⌥⌘Esc released in 0.06 s; nested same
+holder held through one unlock, a second holder queued; a short click on STOP did nothing, STOP held 3.4 s ended it; a `macro do`
+with MACRO_MAX_HOLD=3 and a long Sleep was stopped at 3 s (run_log "stopped"); kill -9 while held left no tap, events passed, the
+restart logged "crash" (on v46). NOT tested (no hands): real keyboard ⌃⌥⌘Esc against the system's ⌥⌘Esc Force Quit, Touch ID /
+power key locking the screen during a hold, Secure Input. v47 build: https://github.com/markoboskoauroville/MANTRA_MACRO/actions/runs/47507489656
 
