@@ -32,6 +32,10 @@
 #     v27: lock/unlock = `guard begin` / `guard end` (one holder at a time, idle wait, his app/field/caret back, his keys replayed).
 #     Every `macro do` / `macro run` locks by itself for its length; MACRO_SECONDS=N sets the countdown of a `macro do`.
 #     After TAKE OVER every run answers "overridden by Marko" until he clicks the orange blob GIVE THE MAC BACK TO CLAUDE.
+#     v46 (5.12.2026) UNINTERRUPTIBLE: a stray key or click never stops a run (Escape does nothing; the bar's button must be
+#     HELD 3 s). The ways out: ⌃⌥⌘Esc · STOP held 3 s · `macro release-all` (kills and restarts the app if it hangs) · the
+#     watchdog (a run: its length with room, at least 60 s; "; max-hold: N" or MACRO_MAX_HOLD=N for `macro do`; 300 s ceiling).
+#     `macro status` (= lock-status, [--json]): lock, holder, watchdog left, Secure Input / screen lock (the lock never engages then).
 #   macro blob "<text>" [--seconds N] [--sticky] [--kind info|done|ask] [--id ID]   /   macro blob --clear <id|all>   (v32, 22.11.2026)
 #     a short notice on Marko's screen while a session works in the background: a dark rounded panel, top centre under the menu bar
 #     of the screen where he works, never takes focus, no sound, at most 3 stacked. info = grey, done = green ("you can work"),
@@ -94,11 +98,36 @@ PY
     *) echo "error: $r" >&2; exit 1 ;;
   esac
 fi
+# v46 (5.12.2026): the input lock read and released over HTTP, at once, even while a macro runs
+case "$1" in
+  status|lock-status)
+    r=$(curl -s -m 3 http://127.0.0.1:8829/status 2>/dev/null)
+    [ -n "$r" ] || { echo "Macro Recorder is not running: nothing is locked" >&2; exit 3; }
+    if [ "$2" = --json ]; then printf '%s\n' "$r"; exit 0; fi
+    printf '%s' "$r" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+on = s.get("lock") == "on"
+print("lock:", s.get("lock"), ("held by " + str(s.get("holder") or s.get("owner") or "?")) if on else "")
+if on:
+    print("what:", s.get("text", ""), "| elapsed", s.get("elapsed", 0), "s | watchdog in", s.get("watchdog_left", "?"), "s")
+    print("Escape ends it:", "yes" if s.get("escape_ends") else "no")
+print("last ended:", s.get("ended") or "-", "| runs:", len(s.get("runs") or []), "| paused:", s.get("paused"))
+for k in ("refused", "screen_locked", "secure_input", "problem"):
+    if s.get(k): print(k + ":", s[k])
+print("emergency:", s.get("emergency", "macro release-all"))'
+    exit 0 ;;
+  release-all|emergency)
+    r=$(curl -s -m 2 -X POST -H 'Content-Type: application/json' -d '{"why":"release-all"}' http://127.0.0.1:8829/release-all 2>/dev/null)
+    case "$r" in *'"released":true'*) echo "released: the lock is off and every macro that uses the keyboard or mouse stopped"; exit 0 ;; esac
+    echo "Macro Recorder did not answer in 2 s: killing it (the OS drops its event tap with it)" >&2
+    pkill -9 -x MacroRecorder; sleep 1; open -g -a "Macro Recorder (Mantra)"; echo "released (Macro Recorder killed and started again)"; exit 0 ;;
+esac
 IN="$HOME/.mantra_macro/inbox"; mkdir -p "$IN"
 id="$(date +%s)-$$"
 case "$1" in
   run) printf 'run: %s\n' "$2" > "$IN/$id.part" ;;
-  do)  { [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
+  do)  { [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; [ -n "$MACRO_MAX_HOLD" ] && printf '; max-hold: %s\n' "$MACRO_MAX_HOLD"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
   lock) # v27: through the guard (owner = this Claude session, queue, idle wait, his keys given back at unlock)
         if command -v guard >/dev/null 2>&1 && [ "${GUARD:-1}" != 0 ]; then
           out=$(guard begin --seconds "${3:-600}" "${2:-working}" 2>&1); case "$out" in *"guard: held by"*) echo "lock on"; exit 0;; *) echo "error: $out"; exit 1;; esac
@@ -108,7 +137,6 @@ case "$1" in
             out=$(guard end 2>&1); case "$out" in *"given back"*) echo "lock off"; exit 0;; esac
           fi
           printf 'unlock:\n' > "$IN/$id.part" ;;
-  lock-status) printf 'lock-status:\n' > "$IN/$id.part" ;;
   request) printf 'request: %s\n' "$2" > "$IN/$id.part" ;;
   record) printf 'record: %s\n' "$2" > "$IN/$id.part" ;;
   login-dialog) (umask 077; { printf 'login-dialog: '; head -c 4096; } > "$IN/$id.part") ;;

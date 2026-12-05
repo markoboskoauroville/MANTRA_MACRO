@@ -412,6 +412,12 @@ final class Engine: ObservableObject {
     // v24: every run takes the input lock for its length (Lock.swift), whoever started it; `by` says who the bar names
     var runHoldsLock = false
     func releaseRunLock() { if runHoldsLock { runHoldsLock = false; InputLock.shared.runEnd() } }
+    /// v46: a macro's own watchdog, "; max-hold: N" (seconds, 1 to 300)
+    static func maxHold(_ t: String) -> Int? {
+        guard let r = t.range(of: #"(?m)^\s*;\s*max-hold:\s*(\d+)"#, options: .regularExpression),
+              let n = Int(t[r].filter { $0.isNumber }), n > 0 else { return nil }
+        return min(Int(InputLock.CEILING), n)
+    }
     /// the length of a script in seconds, when it can be told: a "; lock-seconds: N" line, else its Sleeps and steps
     static func estimateSeconds(_ t: String) -> (secs: Int?, explicit: Bool) {
         if let r = t.range(of: #"(?m)^\s*;\s*lock-seconds:\s*(\d+)"#, options: .regularExpression),
@@ -466,8 +472,12 @@ final class Engine: ObservableObject {
             return nil
         case .success(let prog):
             let est = Engine.estimateSeconds(t)
-            let hard = est.secs.map { est.explicit ? $0 + 30 : $0 * 2 + 30 } ?? 600
-            if usesInput, let why = InputLock.shared.runBegin(name: name, by: by, seconds: est.secs, hard: min(600, hard)) {
+            // v46: the run's watchdog. "; max-hold: N" (N <= 300) is the macro's own; else its known length with room, at
+            // least 60 s; a run whose length cannot be told gets 60 s. Never beyond 300 s (it was 600 until v45).
+            let hard: Int
+            if let m = Engine.maxHold(t) { hard = m }
+            else { hard = max(Int(InputLock.RUN_DEFAULT_MAX), est.secs.map { est.explicit ? $0 + 30 : $0 * 2 + 30 } ?? 0) }
+            if usesInput, let why = InputLock.shared.runBegin(name: name, by: by, seconds: est.secs, hard: min(Int(InputLock.CEILING), hard)) {
                 if let id { activeRuns.removeAll { $0.id == id } }
                 say(why, GREYC, 4); done?(false, why, nil); return nil
             }
@@ -570,6 +580,15 @@ final class Engine: ObservableObject {
         cancelQueued("stopped")
         Overlay.shared.spinKill(); Overlay.shared.off(); tint("")
         releaseRunLock()
+    }
+    /// v46: the emergency way out and the watchdog stop every run that uses the keyboard or mouse (and the queued ones),
+    /// so nothing goes on clicking after Marko's hands are free. Runs that only read (OCR, captures) go on.
+    func stopInputRuns() {
+        var any = false
+        for (_, job) in runJobs where job.usesInput { job.host.stopped = true; any = true }
+        let q = queuedRuns.filter { Self.usesInput($0.text) }
+        for job in q { stopRun(job.id) }
+        if any || !q.isEmpty { releaseRunLock() }
     }
     func stopRun(_ id: Int) {
         if let i = queuedRuns.firstIndex(where: { $0.id == id }) {

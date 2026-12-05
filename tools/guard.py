@@ -15,10 +15,13 @@ other shortcuts; keys typed after an app switch go to the clipboard); clicks are
 HOLD IT PER BURST, NOT WHILE THINKING. The hold is a LEASE: every guarded step renews it; 4 s without one and the Mac is
 his again by itself; the next guarded step takes it again (after his 1.5 s still moment, at most 6 s). One lease lasts at
 most 60 s, renewed once while busy, never more than 90 s. It also drops at once when the holder's process is gone, on
-`guard end`, TAKE OVER, Escape held 1 s, ⌃⌥⌘Esc or `guard release-all`.
+`guard end`, ⌃⌥⌘Esc, the bar's STOP held 3 s, or `guard release-all`.
+v46 (5.12.2026, Marko: "It needs to do its work without me ever stopping it"): a stray key or click never ends it; Escape
+does nothing (unless the holder asks with esc_hold). --max-hold N (or GUARD_MAX_HOLD=N): the holder's own watchdog,
+one lease never renewed, 300 s ceiling. The lock never engages on the lock screen or over Secure Input (status: refused).
 
-    guard run [--what "<what>"] [--seconds N] [--no-restore] -- <command> [args]   one command, held while it runs
-    guard begin "<what>" [--seconds N] [--idle S]   a sequence: begin, then each step (macro do, guard run, ...), then end
+    guard run [--what "<what>"] [--seconds N] [--max-hold N] [--no-restore] -- <command> [args]   one command, held while it runs
+    guard begin "<what>" [--seconds N] [--idle S] [--max-hold N]   a sequence: begin, then each step (macro do, guard run, ...), then end
     guard ping                                      the holder is still working (renews the lease; rarely needed)
     guard end [--linger MS]                         give it back now (MS at most the 4 s idle)
     guard release-all                               FAILSAFE: everything released, even a wedged lock (kills and restarts
@@ -122,7 +125,7 @@ def wait_idle(need=IDLE_S, most=IDLE_MAX_S):
         time.sleep(max(0.1, min(0.4, need - i)))
 
 
-def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, place=None):
+def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, place=None, max_hold=None):
     """Take the guard (waits for his still moment, then for its turn in the queue). Returns the server's answer.
     Raises Overridden (Marko has the Mac), Unavailable (no guard, or still queued after QUEUE_MAX_S: .queued is True)."""
     o, pid = own or owner()
@@ -138,6 +141,10 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
             'idle': float(idle or LEASE_IDLE_S)}
     if place:
         body['place'] = place
+    # v46: the holder's own watchdog (seconds, <= 300 in the app): --max-hold N or GUARD_MAX_HOLD=N; a test uses 3
+    mh = max_hold or os.environ.get('GUARD_MAX_HOLD')
+    if mh:
+        body['max_hold'] = float(mh)
     while True:
         r = _call('POST', '/lock', body)
         if r.get('ok'):
@@ -362,6 +369,9 @@ def main(argv):
         r = ping()
         print('guard: ' + ('lease renewed' if r.get('ok') else 'not held (%s)' % (r.get('ended') or r.get('error') or r.get('lock'))))
         return 0 if r.get('ok') else 1
+    mh = _opt(a, '--max-hold', None) if cmd in ('begin', 'run') else None
+    if mh:
+        os.environ['GUARD_MAX_HOLD'] = str(mh)
     if cmd == 'begin':
         secs = int(_opt(a, '--seconds', 60))
         idle = float(_opt(a, '--idle', LEASE_IDLE_S))

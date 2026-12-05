@@ -119,7 +119,7 @@ private struct RecorderSettingsView: View {
                 Image(systemName: "lock.shield.fill").foregroundColor(.on)
                 VStack(alignment: .leading) {
                     Text("Input protection is always on")
-                    Text("The Mac is locked while a macro uses keyboard or mouse; TAKE OVER gives it back.")
+                    Text("The Mac is locked while a macro uses keyboard or mouse; nothing you touch stops it. Emergency: ⌃⌥⌘Esc, or hold STOP on the bar for 3 s. Watchdog: 60 s by default, 5 min at most.")
                         .font(.system(size: 11)).foregroundColor(.off)
                 }
             }

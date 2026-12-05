@@ -71,6 +71,7 @@ final class GuardBook {
     private var what = ""
     private var active = false
     var placeFront = false                       // v34: tests: his place is the app in front now (not his last touch)
+    var caller = ""                              // v46: who asked for the lock that is lifting (owner, or "MACRO run: <name>")
     private var source = "front"                 // v34: how his app was chosen: front | last-touch
     private var switched = false                 // v34: he pressed an app-switch shortcut: what follows was not for his app
     private struct Ctx { let app: NSRunningApplication; let win: AXUIElement?; let el: AXUIElement?; let range: CFTypeRef?; let at: Date }
@@ -305,6 +306,7 @@ final class GuardBook {
         if !cs.isEmpty { line += " · \(cs.count) click\(cs.count == 1 ? "" : "s") noted, not replayed" }
         if !why.isEmpty { line += " · " + why }
         last = ["at": Date().timeIntervalSince1970, "what": what, "reason": reason, "held_s": (held * 10).rounded() / 10,
+                "caller": caller, "end": GuardBook.endKind(reason),
                 "front_app": into, "keys": ks.count, "replayed": replayed ? rep.count : 0, "text": text,
                 "not_replayed": skipped.map { $0.label }, "clicks": cs, "notice": line, "his_app_from": source,
                 "his_app_back": back.map { $0 as Any } ?? NSNull()]
@@ -312,6 +314,17 @@ final class GuardBook {
         if !ks.isEmpty || !cs.isEmpty { Engine.shared.say(line, GREYC, 5) }
         logLine(last)
         NSLog("[guard] %@", line)
+    }
+    /// v46: how a lock ended, in four words: done · watchdog · emergency · crash (plus takeover, paused, screen-locked, holder-gone)
+    static func endKind(_ reason: String) -> String {
+        switch reason {
+        case "unlock", "end", "idle", "done", "": return "done"
+        case "time", "cap", "heartbeat": return "watchdog"
+        case "chord", "release-all", "emergency": return "emergency"
+        case "stale": return "crash"
+        case "TAKE OVER", "takeover", "escape": return "takeover"
+        default: return reason
+        }
     }
     /// one line of ~/.mantra_macro/guard_log.jsonl
     func logLine(_ j: [String: Any]) {

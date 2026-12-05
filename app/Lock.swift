@@ -22,7 +22,24 @@
 //    while busy, never beyond 90 s (the watchdog); its process gone (all pids that asked for it dead) lifts it at once.
 //    Holders queue first come first served. Failsafes: Escape held 1 s (TAKE OVER), ⌃⌥⌘Esc (everything released at once),
 //    POST /release-all (`guard release-all`, answered off the main thread), a stale lock cleared at start.
+//
+// v46 (5.12.2026), Marko: "make sure when Macro Recorder is working or clicking, my inputs are disabled so I cannot stop it.
+// It needs to do its work without me ever stopping it." UNINTERRUPTIBLE, with rails:
+// - a stray key or click never ends it: Escape does nothing (only a holder that asks, esc_hold), the bar's button must be
+//   HELD 3 s (HOLD 3 s TO STOP); his keys and clicks are swallowed as before (keys still given back where he was, v27);
+// - the ways out: ⌃⌥⌘Esc (tap press, and the hardware key state read four times a second), STOP held 3 s, POST /release-all
+//   (`macro release-all`, `guard release-all`), a locked screen (Touch ID / power key / ⌃⌘Q), and the WATCHDOG: a run gets
+//   its known length with room, at least 60 s, "; max-hold: N" of its own; a guard lease 60 s renewed once to 90 s, or
+//   max_hold N of its own; nothing beyond 300 s. The watchdog and the emergency stop the runs that use input, too;
+// - never over the lock screen or the login window (refused, logged); over Secure Input only the mouse is held (macOS
+//   hides keys from every tap, so a password field always gets his keys);
+// - the tap belongs to this process: killed or crashed, the window server drops it; a hung main thread gets the tap
+//   disabled by macOS itself (tapDisabledByTimeout) and release-all answers off the main thread;
+// - every lock writes caller, held_s, reason and end (done / watchdog / emergency / takeover / crash / screen-locked) to
+//   ~/.mantra_macro/guard_log.jsonl; GET /status shows holder, watchdog_left, refused, secure_input.
 import AppKit
+import Carbon.HIToolbox      // v46: IsSecureEventInputEnabled
+import IOKit                 // v46: who holds Secure Input (IOConsoleUsers)
 import Network
 
 /// Every event the macro engine posts carries this in eventSourceUserData ("MAC" + "RO" in ASCII); the tap lets it through.
@@ -40,8 +57,17 @@ private final class BarPanel: NSPanel {
 }
 private final class ClickView: NSView {
     var onClick: (() -> Void)?
+    /// v46 (5.12.2026), Marko: "It needs to do its work without me ever stopping it." A single click on the bar no longer
+    /// stops anything: the button must be HELD this long (a deliberate act, never a stray click).
+    var holdSeconds: TimeInterval = InputLock.STOP_HOLD
+    private var holdTimer: Timer?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() } }
+    override func mouseDown(with event: NSEvent) {
+        holdTimer?.invalidate()
+        holdTimer = Timer.scheduledTimer(withTimeInterval: holdSeconds, repeats: false) { [weak self] _ in self?.holdTimer = nil; self?.onClick?() }
+        RunLoop.main.add(holdTimer!, forMode: .common)
+    }
+    override func mouseUp(with event: NSEvent) { holdTimer?.invalidate(); holdTimer = nil }
     // v34: TAKE OVER answers an Accessibility press too (VoiceOver, and the tests press it without a synthetic click)
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityPerformPress() -> Bool { DispatchQueue.main.async { self.onClick?() }; return true }
@@ -106,7 +132,7 @@ final class InputLock {
     // own full sentence on the bar, end without the GIVE THE MAC BACK blob, hold Escape longer, and keep the lock alive only
     // while it beats (POST /beat): no beat for `beat` seconds = the holder hangs, the lock lifts (the watchdog).
     private var passKeys = false, plainBar = false, noBlob = false
-    private var escHold: TimeInterval = 1
+    private var escHold: TimeInterval = 0            // v46: 0 = Escape held does nothing (default)
     private var beatEvery: TimeInterval = 0
     private var lastBeat = Date()
     private(set) var ended = ""                      // how the last lock ended: unlock, takeover, escape, heartbeat, holder-gone, time
@@ -114,12 +140,21 @@ final class InputLock {
     private var pausedAt: Date?
     private var macroApp: NSRunningApplication?      // the app the macro had in front when it paused: front again on resume
     var isPaused: Bool { pausedAt != nil }
-    struct Options { var passKeys = false; var plainBar = false; var noBlob = false; var escHold: TimeInterval = 1; var beat: TimeInterval = 0
-                     var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false }
+    /// v46: escHold 0 = Escape does nothing (the default: Marko, 5.12.2026, "without me ever stopping it"); only a holder that
+    /// asks for it (esc_hold, Talk Mode's own mode) gets Escape-held-to-end back. maxHold: the holder's own watchdog (<= 300 s).
+    struct Options { var passKeys = false; var plainBar = false; var noBlob = false; var escHold: TimeInterval = 0; var beat: TimeInterval = 0
+                     var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false; var maxHold: TimeInterval = 0 }
     // v34: the lease
     static let LEASE_IDLE: TimeInterval = 4          // no guarded step for this long: the Mac is his again
     static let LEASE_CAP: TimeInterval = 60          // one lease at most this long ...
     static let HARD_MAX: TimeInterval = 90           // ... renewed once while busy, never beyond this (the watchdog)
+    // v46 (5.12.2026): the uninterruptible lock and its rails
+    static let RUN_DEFAULT_MAX: TimeInterval = 60    // a macro run with no length of its own: its watchdog
+    static let CEILING: TimeInterval = 300           // no hold of any kind (run, lease, max_hold) goes beyond 5 minutes
+    static let STOP_HOLD: TimeInterval = 3           // the bar's STOP button must be held this long
+    private var lockCaller = ""                      // who asked, for the log: the owner, or "MACRO run: <name>"
+    private(set) var refused = ""                    // v46: why the last lock was not engaged (screen locked, login window)
+    private var secureNote = ""                      // v46: Secure Input was on when it engaged: keys stay his, the mouse is held
     private var leased = false                       // a manual hold without a heartbeat: idle and cap apply
     private var leaseIdle: TimeInterval = InputLock.LEASE_IDLE
     private var leaseStart = Date(), lastActivity = Date()
@@ -141,6 +176,8 @@ final class InputLock {
             if state == .overridden { return "overridden by Marko: the Mac is his until he gives it back (the orange blob GIVE THE MAC BACK TO CLAUDE)" }
             if state == .requested { return "waiting for Marko: he has not yet clicked CLAUDE ASKS FOR THE MAC" }
         }
+        // v46: nothing clicks into the lock screen or the login window
+        if state != .on, let why = InputLock.screenLockedReason() { return why + ": nothing that uses the keyboard or mouse runs" }
         runDepth += 1
         if state == .overridden || state == .requested { return nil }    // Marko's own run while he has the Mac: no lock
         if state == .on && manualHold { touch(); return nil }      // v34: a step of the holder renews its lease
@@ -149,8 +186,9 @@ final class InputLock {
         if state == .off {
             let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
             restoreAfter = idle < 60
+            lockCaller = who + " run: " + name
         }
-        engage(name, seconds: t, hard: hard, manual: false)
+        engage(name, seconds: t, hard: min(Int(InputLock.CEILING), hard), manual: false)
         return nil
     }
     /// the run's name goes on the bar even when a manual lock already holds it ("macro do" -> the macro's name)
@@ -158,7 +196,36 @@ final class InputLock {
     func runEnd() {
         runDepth = max(0, runDepth - 1)
         touch()
-        if runDepth == 0 && !manualHold && state == .on { off() }
+        // v46: a short settle after the last synthetic event (the click's own panel or page reacts first), then his again;
+        // a run that starts within it keeps the same lock (no gap for his hands between two steps)
+        if runDepth == 0 && !manualHold && state == .on {
+            DispatchQueue.main.asyncAfter(deadline: .now() + InputLock.SETTLE) { [weak self] in
+                guard let s = self, s.runDepth == 0, !s.manualHold, s.state == .on else { return }
+                if s.ended.isEmpty { s.ended = "done" }
+                s.off()
+            }
+        }
+    }
+    static let SETTLE: TimeInterval = 0.3
+
+    /// v46: the screen is locked, or this session is not the one on the console (login window, another user): never lock then.
+    static func screenLockedReason() -> String? {
+        guard let d = CGSessionCopyCurrentDictionary() as? [String: Any] else { return nil }
+        if (d["CGSSessionScreenIsLocked"] as? Bool) == true { return "the screen is locked" }
+        if let on = d["kCGSSessionOnConsoleKey"] as? Bool, !on { return "this user is not on the console (login window)" }
+        return nil
+    }
+    /// v46: macOS Secure Input (a password field has the keyboard): the lock never engages over it. Returns who holds it.
+    static func secureInputReason() -> String? {
+        guard IsSecureEventInputEnabled() else { return nil }
+        var who = "a password field"
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        if let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [[String: Any]] {
+            for u in users { if let pid = u["kCGSSessionSecureInputPID"] as? Int, pid > 0 {
+                who = (NSRunningApplication(processIdentifier: pid_t(pid))?.localizedName ?? "pid \(pid)") + " (pid \(pid))" } }
+        }
+        IOObjectRelease(root)
+        return "Secure Input is on, held by " + who
     }
 
     /// v34: the holder did something guarded: its lease starts again from now.
@@ -194,7 +261,11 @@ final class InputLock {
         if wasOn && ended.isEmpty { ended = "unlock" }
         resetOptions()
         try? FileManager.default.removeItem(atPath: markerPath)
-        if wasOn { GuardBook.shared.finish(ended, restore: r, holder: o); BlobCenter.shared.lockReleased() }       // v32: "You can use the computer now"
+        if wasOn {
+            GuardBook.shared.caller = lockCaller.isEmpty ? (o.isEmpty ? who : o) : lockCaller        // v46: who asked, in the log
+            GuardBook.shared.finish(ended, restore: r, holder: o); BlobCenter.shared.lockReleased()  // v32: "You can use the computer now"
+        }
+        lockCaller = ""
     }
 
     /// v34, the failsafe: everything released, whatever state it is in (TAKE OVER's blob, a request, a wedged give-back,
@@ -202,6 +273,8 @@ final class InputLock {
     func releaseAll(_ why: String) {
         emergency = false
         queue.removeAll()
+        // v46: the emergency way out stops the macros that use his keyboard and mouse too: nothing clicks on unguarded
+        Engine.shared.stopInputRuns()
         if state == .on { ended = why; off() }
         else {
             closeBars(); closeBlob(); removeTap()
@@ -229,7 +302,7 @@ final class InputLock {
         if FileManager.default.fileExists(atPath: markerPath) {
             let was = (try? String(contentsOfFile: markerPath, encoding: .utf8)) ?? ""
             try? FileManager.default.removeItem(atPath: markerPath)
-            GuardBook.shared.logLine(["what": was.trimmingCharacters(in: .whitespacesAndNewlines), "reason": "stale",
+            GuardBook.shared.logLine(["what": was.trimmingCharacters(in: .whitespacesAndNewlines), "reason": "stale", "end": "crash",
                                       "notice": "stale lock cleared at start: Macro Recorder had ended while it was held"])
         }
     }
@@ -270,17 +343,28 @@ final class InputLock {
         queue.removeAll { $0.owner == o }
         owner = o; ownerDepth = 1; ownerPid = pid; ownerPids = pid > 0 ? [pid] : []; restoreAfter = restore
         passKeys = options.passKeys; plainBar = options.plainBar; noBlob = options.noBlob
-        escHold = max(1, min(5, options.escHold)); beatEvery = max(0, min(60, options.beat)); lastBeat = Date(); ended = ""
+        escHold = options.escHold > 0 ? max(1, min(5, options.escHold)) : 0      // v46: 0 = Escape never ends it
+        beatEvery = max(0, min(60, options.beat)); lastBeat = Date(); ended = ""
         GuardBook.shared.placeFront = options.placeFront
+        lockCaller = o
         if beatEvery > 0 {           // beating (Talk Mode's Space Mode, Marko's own mode): the beat is the watchdog, two hours at most
             who = "CLAUDE"; leased = false; engage(text, seconds: 0, hard: 7200, manual: true)
+        } else if options.maxHold > 0 {
+            // v46: the holder's own watchdog (an action known to need longer, or a 3 s test): one lease, never renewed,
+            // never beyond the 5-minute ceiling
+            who = "CLAUDE"
+            let m = max(1, min(InputLock.CEILING, options.maxHold))
+            startLease(seconds: 0, idle: options.idle)
+            leaseCap = m; extended = true
+            engage(text, seconds: seconds, hard: Int(m.rounded(.up)), manual: true)
         } else {
             who = "CLAUDE"
             startLease(seconds: seconds, idle: options.idle)
             engage(text, seconds: seconds, hard: Int(InputLock.HARD_MAX), manual: true)
         }
         GuardBook.shared.placeFront = false
-        if state != .on { let p = problem ?? "the lock did not come on"; owner = ""; ownerDepth = 0; ownerPid = 0; ownerPids = []; leased = false; return ["ok": false, "error": p] }
+        if state != .on { let p = problem ?? "the lock did not come on"; owner = ""; ownerDepth = 0; ownerPid = 0; ownerPids = []; leased = false; lockCaller = ""
+                          return ["ok": false, "error": p, "refused": refused] }
         var r: [String: Any] = ["ok": true, "lock": state.rawValue, "depth": 1, "lease": leaseInfo(), "his_app": GuardBook.shared.frontName]
         // the same holder came back after a pause: its own app and field come front again, so its next step lands there
         if let back = GuardBook.shared.refrontHolder(o) { r["refront"] = back }
@@ -346,6 +430,7 @@ final class InputLock {
         let f = NSWorkspace.shared.frontmostApplication
         macroApp = f?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : f
         escSince = nil
+        GuardBook.shared.caller = lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller      // v46
         GuardBook.shared.finish("paused", restore: restoreAfter, holder: owner)
         bars.forEach { $0.text.text = barText() }
     }
@@ -365,7 +450,12 @@ final class InputLock {
         macroApp = nil
         bars.forEach { $0.text.text = barText() }
     }
-    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 1; beatEvery = 0 }
+    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0 }
+    /// v46: ⌃⌥⌘Esc held down right now, read from the hardware key state (left or right modifiers)
+    static func chordDown() -> Bool {
+        let k = { (c: CGKeyCode) in CGEventSource.keyState(.hidSystemState, key: c) }
+        return k(53) && (k(59) || k(62)) && (k(58) || k(61)) && (k(55) || k(54))
+    }
 
     /// BlockInput Off inside a script: the lock is lifted for the rest of the run.
     func release() { if state == .on { off() } }
@@ -395,6 +485,8 @@ final class InputLock {
     func takeOver() {
         guard state == .on else { return }
         if ended.isEmpty { ended = "takeover" }
+        GuardBook.shared.caller = lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller      // v46: who held it, in the log
+        lockCaller = ""
         if noBlob {                  // v28: the holder's own mode ends (Space Mode), the Mac is simply his again: no blob
             let r = restoreAfter
             closeBars(); removeTap(); ticker?.invalidate(); ticker = nil
@@ -443,6 +535,16 @@ final class InputLock {
         if let e = endAt { o["left"] = max(0, Int(e.timeIntervalSinceNow)) }
         if state == .on { o["elapsed"] = Int(Date().timeIntervalSince(startAt)) }
         if let p = problem { o["problem"] = p }
+        // v46: who holds it, how long its watchdog still allows, the ways out
+        if state == .on {
+            o["holder"] = lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller
+            o["watchdog_left"] = max(0, Int(deadline.timeIntervalSinceNow.rounded(.up)))
+        }
+        o["emergency"] = "⌃⌥⌘Esc (at once) · hold the bar's STOP button 3 s · macro release-all · the watchdog (60 s default, 300 s ceiling)"
+        o["escape_ends"] = state == .on && escHold > 0
+        if !refused.isEmpty { o["refused"] = refused }
+        if let r = InputLock.screenLockedReason() { o["screen_locked"] = r }
+        if let r = InputLock.secureInputReason() { o["secure_input"] = r; if state == .on { o["keys_free"] = true } }
         return o
     }
 
@@ -457,6 +559,22 @@ final class InputLock {
         if state != .on || (!leased && beatEvery == 0) { deadline = Date().addingTimeInterval(Double(hard)) }
         if state == .on { bars.forEach { $0.text.text = barText() }; return }
         ended = ""
+        // v46: never over the lock screen or the login window: the lock stays off, written down. A password field (Secure
+        // Input) is never blocked either: macOS hides every key from every event tap while it is on, so his keys always reach
+        // it; only the mouse is held then, and the log and status say so (keys_free).
+        refused = ""
+        secureNote = InputLock.secureInputReason() ?? ""
+        if !secureNote.isEmpty { NSLog("[guard] %@: keys stay his (macOS hides them from the tap), only the mouse is held", secureNote) }
+        if let why = InputLock.screenLockedReason() {
+            refused = why
+            problem = why + ": the input lock is not engaged"
+            state = .off; manualHold = false
+            GuardBook.shared.logLine(["what": text, "caller": lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller,
+                                      "reason": "refused", "end": "refused", "notice": problem!])
+            lockCaller = ""
+            Engine.shared.say(problem!, GREYC, 4)
+            return
+        }
         guard AXIsProcessTrusted() else {
             problem = "Accessibility is missing for Macro Recorder (Mantra): the input lock is off"
             state = .off; manualHold = false
@@ -514,8 +632,17 @@ final class InputLock {
         }
         let now = Date()
         if runDepth > 0 { lastActivity = now }       // a macro running is the holder working
-        // the watchdog: a hard maximum, and nothing running and nothing held means nothing to lock
-        if now > deadline { ended = "time"; off(); Engine.shared.say("input lock lifted: its time was up", GREYC, 3); return }
+        // v46: ⌃⌥⌘Esc read from the keyboard's own state (works even if the tap never saw the press)
+        if InputLock.chordDown() { ended = "chord"; releaseAll("chord"); Engine.shared.say("⌃⌥⌘Esc: everything released, the macro stopped", ORANGEC, 4); return }
+        // v46: the screen was locked (Touch ID / power key / ⌃⌘Q) while it held: his Mac, at once, and the macro stops
+        if let why = InputLock.screenLockedReason() { ended = "screen-locked"; NSLog("[guard] %@: releasing", why); releaseAll("screen-locked"); return }
+        // the watchdog: a hard maximum, and nothing running and nothing held means nothing to lock.
+        // v46: a run held past its watchdog is stopped too, so it never goes on clicking under his hands
+        if now > deadline {
+            ended = "time"
+            if runDepth > 0 { Engine.shared.stopInputRuns() }
+            off(); Engine.shared.say("input lock lifted: its time was up (watchdog)", GREYC, 3); return
+        }
         if beatEvery > 0 && now.timeIntervalSince(lastBeat) > beatEvery {
             NSLog("[guard] %@ stopped beating: lifting", owner); ended = "heartbeat"; off()
             Engine.shared.say("input lock lifted: its holder stopped answering", GREYC, 3); return
@@ -532,8 +659,8 @@ final class InputLock {
                 else { ended = "cap"; off(); Engine.shared.say("input lock lifted: 90 s is the most one hold may last", GREYC, 3); return }
             }
         }
-        // holding Escape for one second takes over too
-        if CGEventSource.keyState(.hidSystemState, key: 0x35) {
+        // holding Escape takes over too, v46: ONLY for a holder that asked for it (esc_hold); by default Escape does nothing
+        if escHold > 0 && CGEventSource.keyState(.hidSystemState, key: 0x35) {
             if escSince == nil { escSince = Date() }
             if Date().timeIntervalSince(escSince!) >= escHold { escSince = nil; ended = "escape"; takeOver() }
         } else { escSince = nil }
@@ -608,9 +735,9 @@ final class InputLock {
         let b = ClickView(frame: NSRect(x: x0 + tw + InputLock.GAP, y: (h - InputLock.BTN_H) / 2, width: bw, height: InputLock.BTN_H)); b.wantsLayer = true
         b.layer?.backgroundColor = InputLock.ORANGE.cgColor; b.layer?.cornerRadius = 8
         let bt = CapText(frame: NSRect(x: 0, y: 0, width: bw, height: InputLock.BTN_H), font: .boldSystemFont(ofSize: 16), color: .black, centred: true)
-        bt.text = "TAKE OVER"
+        bt.text = "HOLD 3 s TO STOP"      // v46: was TAKE OVER on one click
         b.addSubview(bt)
-        b.setAccessibilityLabel("TAKE OVER"); b.setAccessibilityRole(.button); b.setAccessibilityIdentifier("takeover")
+        b.setAccessibilityLabel("HOLD 3 s TO STOP"); b.setAccessibilityRole(.button); b.setAccessibilityIdentifier("takeover")
         v.addSubview(t); v.addSubview(b)
         p.contentView = v
         return (p, t, b)
@@ -816,7 +943,8 @@ final class LockServer {
                 op.passKeys = (j["keys"] as? String) == "pass"
                 op.plainBar = j["plain_bar"] as? Bool ?? false
                 op.noBlob = (j["blob"] as? Bool) == false
-                op.escHold = (j["esc_hold"] as? Double) ?? Double(j["esc_hold"] as? Int ?? 1)
+                op.escHold = (j["esc_hold"] as? Double) ?? Double(j["esc_hold"] as? Int ?? 0)        // v46: no esc_hold = Escape does nothing
+                op.maxHold = (j["max_hold"] as? Double) ?? Double(j["max_hold"] as? Int ?? 0)        // v46: the holder's own watchdog, <= 300 s
                 op.beat = (j["beat"] as? Double) ?? Double(j["beat"] as? Int ?? 0)
                 op.idle = (j["idle"] as? Double) ?? Double(j["idle"] as? Int ?? Int(InputLock.LEASE_IDLE))     // v34: the lease
                 op.placeFront = (j["place"] as? String) == "front"       // v34: tests: his place = the app in front now
