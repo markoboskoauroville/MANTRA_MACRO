@@ -171,3 +171,19 @@ display stayed 100 %), ⌃⌥⌘F12 replaced while plain F12 passed, FnKey throu
 Levels restored (keyboard light 0, display 100 %). Not proven by hand: the real Fn+F1/F2 on his MacBook (which form it sends is handled both ways),
 dictation and do-not-disturb (posted key codes 176/178, unproven), the feel of hold-to-repeat.
 Install as for v34: `gh release download v45`, unzip, `codesign --force --deep -s "Mantra Apps"`, quit when /status says lock off and runs [], `open -g -a "Macro Recorder (Mantra)" --args --login`.
+
+## v46 (5.12.2026): the input lock is uninterruptible, with rails
+Marko, 5.12.2026: "make sure when Macro Recorder is working or clicking, my inputs are disabled so I cannot stop it. It needs to
+do its work without me ever stopping it." (A comic-art worker saved Gemini images; his mouse and keys interfered and he clicked
+Save himself.) Lock.swift: a stray key or click never ends a lock: Escape does nothing (only a holder that sends esc_hold), the
+bar's button reads HOLD 3 s TO STOP and must be held 3 s (an AX press stays immediate). Ways out: ⌃⌥⌘Esc (tap press and the
+hardware key state, read four times a second), STOP held 3 s, POST /release-all (`macro release-all`, `guard release-all`), a
+locked screen, the watchdog. Watchdog: a run gets its known length with room, at least 60 s, or its own `; max-hold: N`
+(MACRO_MAX_HOLD=N for `macro do`); a guard lease 60 s renewed once to 90 s, or `max_hold` N (`guard begin --max-hold N`); nothing
+beyond 300 s (runs were 600 s until v45). The watchdog and the emergency STOP the runs that use input (Engine.stopInputRuns), so
+nothing clicks on unguarded. Never engaged on the lock screen / login window (refused, logged, runs refused); over Secure Input
+only the mouse is held (keys are hidden from every tap by macOS). A run ends its lock after a 0.3 s settle. guard_log.jsonl lines
+carry caller and end (done / watchdog / emergency / takeover / crash / screen-locked / refused). GET /status: holder,
+watchdog_left, emergency, escape_ends, refused, secure_input. `macro status` (= lock-status) and `macro release-all` over HTTP.
+MACRO_SKILLS macdialog takes the guard before waiting for the panel.
+

@@ -154,6 +154,7 @@ final class InputLock {
     static let STOP_HOLD: TimeInterval = 3           // the bar's STOP button must be held this long
     private var lockCaller = ""                      // who asked, for the log: the owner, or "MACRO run: <name>"
     private(set) var refused = ""                    // v46: why the last lock was not engaged (screen locked, login window)
+    private var chordSince: Date?                    // v46: ⌃⌥⌘Esc held, seen in the key state (tick)
     private var secureNote = ""                      // v46: Secure Input was on when it engaged: keys stay his, the mouse is held
     private var leased = false                       // a manual hold without a heartbeat: idle and cap apply
     private var leaseIdle: TimeInterval = InputLock.LEASE_IDLE
@@ -632,8 +633,13 @@ final class InputLock {
         }
         let now = Date()
         if runDepth > 0 { lastActivity = now }       // a macro running is the holder working
-        // v46: ⌃⌥⌘Esc read from the keyboard's own state (works even if the tap never saw the press)
-        if InputLock.chordDown() { ended = "chord"; releaseAll("chord"); Engine.shared.say("⌃⌥⌘Esc: everything released, the macro stopped", ORANGEC, 4); return }
+        // v46: ⌃⌥⌘Esc read from the keyboard's own state, for when the tap never saw the press (Secure Input, a tap macOS
+        // disabled). It must be held 1 s here: a synthetic key event that carried ⌃⌥⌘ flags without releasing them can leave the
+        // modifier state stale (seen in the 5.12.2026 tests), and a plain Escape must never end it. The tap's press is at once.
+        if InputLock.chordDown() {
+            if chordSince == nil { chordSince = now }
+            if now.timeIntervalSince(chordSince!) >= 1 { chordSince = nil; ended = "chord"; releaseAll("chord"); Engine.shared.say("⌃⌥⌘Esc: everything released, the macro stopped", ORANGEC, 4); return }
+        } else { chordSince = nil }
         // v46: the screen was locked (Touch ID / power key / ⌃⌘Q) while it held: his Mac, at once, and the macro stops
         if let why = InputLock.screenLockedReason() { ended = "screen-locked"; NSLog("[guard] %@: releasing", why); releaseAll("screen-locked"); return }
         // the watchdog: a hard maximum, and nothing running and nothing held means nothing to lock.
