@@ -647,7 +647,7 @@ final class InputLock {
         if now > deadline {
             ended = "time"
             if runDepth > 0 { Engine.shared.stopInputRuns() }
-            off(); NSLog("[guard] lifted, no notice (v48)")", GREYC, 3); return
+            off(); NSLog("[guard] lifted by the watchdog, no notice (v48)"); return
         }
         if beatEvery > 0 && now.timeIntervalSince(lastBeat) > beatEvery {
             NSLog("[guard] %@ stopped beating: lifting", owner); ended = "heartbeat"; off()
