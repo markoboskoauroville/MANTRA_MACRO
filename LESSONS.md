@@ -355,3 +355,22 @@ Chrome's own full-screen Spaces (only the throwaway window).
    directly in the tap's callback (async on main) and only logged (trigger_fired, replaced: true).
 5. Test the tap with synthetic events posted at the HID level (NSEvent.otherEvent systemDefined, CGEventCreateKeyboardEvent): they pass through
    session taps like real keys, and the backlight and display levels (CoreBrightness, DisplayServices) are read before and after, then restored.
+
+## v46–v47 (5.12.2026): the uninterruptible lock
+1. **Uninterruptible and safe are two different exits.** Marko wants no stray key or click to stop a run, so Escape and a single
+   click on the bar do nothing now; the safety comes from exits a hand cannot hit by accident (⌃⌥⌘Esc, STOP held 3 s,
+   `macro release-all`, a locked screen) and from the watchdog, which also STOPS the run (before v46 the watchdog only lifted the
+   lock and let the run go on clicking under his hands).
+2. **Synthetic key events leave the modifier state stale.** A posted ⌃⌥⌘Esc with flags but no modifier release left
+   CGEventSourceKeyState(⌃/⌥/⌘) true for over a minute; the next plain Escape then read as the chord. The key-state path must be held
+   1 s; the tap's own press (the event's own flags) stays immediate. Tests post a clean flagsChanged after any chord.
+3. **Testing a lock without hands:** post events with a test marker in eventSourceUserData at the HID tap and count them with a
+   listen-only tap at kCGAnnotatedSessionEventTap/tail: swallowed = 0 arrive. Mouse moves to the current point and Shift are harmless;
+   Escape and the chord only while the lock is on. Every hold in a test uses max_hold 3–8 s and a background `release-all` as backstop.
+   The cursor position is NOT a valid test (the window server moves the cursor before a session tap swallows the move).
+4. **A killed app takes its tap with it:** kill -9 while held → CGGetEventTapList has no tap of that pid within 0.6 s, events pass;
+   the next start logs the stale marker as end "crash".
+5. **A lease test must keep pinging:** a 3.4 s STOP hold without /ping lost the lock to the 4 s idle lease first.
+6. **Sleep in a run is scaled by the playback speed** (Sleep 8000 took 2 s): a watchdog test needs a long Sleep.
+7. Secure Input hides keys from every tap, so the lock over it holds only the mouse (a password field always gets his keys); the lock
+   screen and the login window refuse the lock and every run that uses input.
