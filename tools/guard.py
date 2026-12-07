@@ -37,7 +37,7 @@ Python:  sys.path.insert(0, os.path.expanduser('~/Developer/MANTRA_MACRO/tools')
          guard.run(["cliclick", "c:100,200"], "click Save")   # = guard run, returns the exit code (130 = aborted)
 Shell wrappers: `guard run -- <cmd>`; tools/guarded <cmd> is the same in one word.
 """
-import json, os, signal, subprocess, sys, threading, time, urllib.request
+import json, os, re, signal, subprocess, sys, threading, time, urllib.request
 
 URL = os.environ.get('GUARD_URL', 'http://127.0.0.1:8829')
 IDLE_S = float(os.environ.get('GUARD_IDLE', '1.5'))
@@ -125,6 +125,92 @@ def wait_idle(need=IDLE_S, most=IDLE_MAX_S):
         time.sleep(max(0.1, min(0.4, need - i)))
 
 
+# ---- one owner of the lock (Dispatcher (Mantra), 7.12.2026) ----------------------------------------------------------
+# Before the guard is taken, the Dispatcher's `keyboard` lease is asked for (127.0.0.1:8842), so a worker of another
+# session that holds the keyboard (a long keystroke step) is waited for, in its first-come queue, instead of two
+# queues deciding apart. A keyboard lease held by this process or one of its parents (the same Claude Code session,
+# `dispatch guard-key`, macdialog) is ours: no wait; with DISPATCH_WHO set, only a lease of that same worker is ours.
+# Dispatcher not installed or down: said once, and the guard works as before. GUARD_DISPATCH=0 skips it.
+_DTOK = os.path.expanduser('~/.mantra/dispatcher/guard-tokens')
+_CLI_END = False                                       # set by `guard end` (the end of a CLI begin ... end sequence)
+
+
+def _ancestors():
+    pids, pid = {os.getpid()}, os.getpid()
+    for _ in range(16):
+        try:
+            out = subprocess.run(['ps', '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
+            pid = int(out)
+        except Exception:
+            break
+        if pid <= 1:
+            break
+        pids.add(pid)
+    return pids
+
+
+def _keyboard_lease(o, pid, what, quiet):
+    """returns the token this call took (to release at end), or None (ours already / not needed / no Dispatcher)"""
+    if os.environ.get('GUARD_DISPATCH') == '0':
+        return None
+    try:
+        sys.path.insert(0, os.path.expanduser('~/.local/lib/mantra'))
+        import dispatchclient as dc
+    except ImportError:
+        return None
+    try:
+        st = dc.call('GET', '/status', timeout=2)[1]
+    except dc.DispatchError:
+        return None                                    # Dispatcher not running: the guard alone, as before
+    me = os.environ.get('DISPATCH_WHO')
+    kb = next((r for r in st.get('resources', []) if r.get('name') == 'keyboard'), {})
+    anc = _ancestors()
+    for h in kb.get('holders', []):
+        if h.get('pid') in anc and (not me or h.get('who') == me):
+            return None                                # this session's own keyboard lease
+    os.makedirs(_DTOK, exist_ok=True)
+    path = os.path.join(_DTOK, re.sub(r'[^A-Za-z0-9_.-]', '_', o) + '.tok')
+    try:
+        front = dc.front_app()
+        g = dc.acquire('keyboard', who=me or ('guard ' + o), what=what[:80], ttl=90, wait=QUEUE_MAX_S, app=front or 'the front app',
+                       pid=pid, quiet=quiet, restore=False)
+    except dc.DispatchError as e:
+        if e.kind == 'timeout':
+            u = Unavailable('the Dispatcher keyboard lease is held by another worker: ' + str(e))
+            u.queued = True
+            raise u
+        return None
+    if g.get('reentrant'):
+        return None
+    with open(path, 'w') as fh:
+        fh.write('%s %d' % (g['token'], os.getpid()))
+    return g['token']
+
+
+def _keyboard_release(o, final=False):
+    """The lease goes with the guard: released by the process that took it, or when this owner's guard is no longer on
+    (a nested `guard run` inside a held block never releases the outer lease), or by the CLI `guard end`."""
+    path = os.path.join(_DTOK, re.sub(r'[^A-Za-z0-9_.-]', '_', o) + '.tok')
+    try:
+        tok, creator = (open(path).read().split() + ['0'])[:2]
+    except OSError:
+        return
+    if not (final or int(creator) == os.getpid()):
+        st = status()
+        if st.get('lock') == 'on' and st.get('owner') == o:
+            return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    try:
+        sys.path.insert(0, os.path.expanduser('~/.local/lib/mantra'))
+        import dispatchclient as dc
+        dc.release(tok, 'guard ended', quiet=True)
+    except Exception:
+        pass
+
+
 def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, place=None, max_hold=None):
     """Take the guard (waits for his still moment, then for its turn in the queue). Returns the server's answer.
     Raises Overridden (Marko has the Mac), Unavailable (no guard, or still queued after QUEUE_MAX_S: .queued is True)."""
@@ -134,6 +220,7 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
         raise Unavailable('Macro Recorder (Mantra) is not running on 127.0.0.1:8829: nothing is guarded')
     mine = st.get('lock') == 'on' and st.get('owner') == o
     if not mine:
+        _keyboard_lease(o, pid, what, quiet)
         wait_idle()
     end = time.time() + QUEUE_MAX_S
     said = None
@@ -189,6 +276,8 @@ def end(linger_ms=0, own=None):
         return _call('POST', '/unlock', {'owner': o, 'linger_ms': int(linger_ms)})
     except Exception as e:
         return {'ok': False, 'error': str(e)}
+    finally:
+        _keyboard_release(o, final=_CLI_END)
 
 
 def last():
@@ -393,6 +482,8 @@ def main(argv):
               % (o, pid, ' nested' if r.get('nested') else '', idle, (r.get('lease') or {}).get('max_left', secs)))
         return 0
     if cmd == 'end':
+        global _CLI_END
+        _CLI_END = True
         r = end(int(_opt(a, '--linger', 0)))
         print('guard: ' + ('released (given back)' if r.get('ok') else 'NOT given back: %s' % r.get('error')))
         return 0 if r.get('ok') else 1

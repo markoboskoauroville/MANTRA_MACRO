@@ -1,5 +1,31 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+## 7.12.2026: the guard asks the Dispatcher first (tools/guard.py only, no rebuild); what the next version must change
+
+Marko, 7.12.2026: "make sure dispatcher also works with multiple open apps. We now have a guard: when the macro recorder is
+doing something I cannot do things, and then it does its thing, it brings me back to my old window and I can continue
+working. That's good."
+
+**Done (no app version).** `guard.begin()` (so `guard run/begin`, `guard.held`, macdialog, chrometabs) first takes the
+Dispatcher (Mantra) `keyboard` lease (127.0.0.1:8842, repo DISPATCH_PRIVATE) unless the keyboard lease is held by this
+process or one of its parents (same Claude Code session, `dispatch guard-key`, macdialog; with DISPATCH_WHO set only that
+worker's lease counts). A worker of another session holding the keyboard is waited for in the Dispatcher's queue
+(QUEUE_MAX_S, then exit 4 like the guard's own queue). The lease is released when the guard truly ends (the process
+that took it, the owner's lock off, or `guard end`); tokens in ~/.mantra/dispatcher/guard-tokens/. Dispatcher down or not
+installed: the guard works exactly as before. GUARD_DISPATCH=0 skips it. Tested 7.12.2026: another session's lease held
+3 s -> `guard run` waited 3.55 s then ran; own session's lease -> 0.46 s, no wait.
+
+**For the next Macro Recorder version (Lock.swift), not done today (live workers depend on the running copy):**
+1. One queue: Lock.swift keeps its own first-come queue of holders. It should ask the Dispatcher's `keyboard` lease for the
+   holder (POST :8842/acquire {resource: keyboard, who: owner, pid, app: front}) and queue there only; its own queue then
+   only orders nested steps of the one holder.
+2. HAZARD found 7.12.2026: under the lock ONLY events marked MACRO_MARK pass; any other synthetic key (osascript
+   `keystroke`, cliclick) is swallowed like Marko's own and KEPT, then REPLAYED into Marko's window when the lock lifts
+   (GuardBook.noteKey). So `guard run -- cliclick ...` (the example in guard.py's doc) and any non-macro key sender under the
+   guard types into Marko's window afterwards. Fix: pass (or drop, never replay) events whose source pid is the holder's
+   process tree (CGEvent field eventSourceUnixProcessID), and correct the doc example. Until then `dispatch guard-key` uses
+   the guard only around `macro`/`macroskill` commands and checks the front app right before any other command.
+
 ## 5.12.2026, v49: the three brightness pairs on Fn + F1 / F2
 Marko: "if I press Fn and Control at the same time, then F1 and F2 are acting as the screen's brightness ... Second screen: function Option ... This channel is for any attached monitor to the HDMI out port, not only for BenQ." Key replacements (AUTO-RUN, exact modifier match, repeat while held): **Fn+F1/F2** = keyboard backlight (CoreBrightness, 1/16), **Fn+Ctrl+F1/F2** = the Mac's own screen (`screen-brightness-down|up`, DisplayServices, 1/16), **Fn+Option+F1/F2** = every attached external monitor (`external-brightness-down|up`, DDC/CI through m1ddc, `brew install m1ddc`; a step is the monitor's own max/16, read from its reply; none attached = nothing, the key is still taken; a monitor that does not answer = skipped and logged as external_brightness). Why the screen keys had stopped: they were never Macro Recorder's, BetterDisplay did them and it no longer runs (not a login item, Clean Start). Macros: "Brightness − key (⌃ Fn+F1) to Mac screen brightness down" and so on; list them with `macro keyremap`. **⌃⌥⌘F1** (no Fn; plain F1 with the three modifiers, any keyboard incl. the G815) = `night`: Mac screen 0, every external monitor to DDC 0, MacBook backlight 1/16, G815 Lights night API when it runs; again = the saved levels (~/.mantra_macro/night.json) back, the Mac screen never below 25 %. Fn held too = a media key with those modifiers: not matched, passes to macOS. **Remembered play state (v49):** PLAY in the Dashboard saves the macro as on, PAUSE saves it in settings.json "pausedKeys" (armed but held), STOP saves it off; after any restart the same ones play and the paused ones stay paused (settings.json is written atomically, an update keeps it). The app-wide PAUSE (PauseGate) is a separate temporary gate that never touches this set. The app is not a login item: whatever opens it starts it (`open -g -a`, a session); the one switch for "with the Mac" is a login item (System Settings, Clean Start or Star) and needs Marko's yes. Do not undo this layout.
 
