@@ -286,7 +286,7 @@ enum MacScreen {
 /// the MacBook backlight to its lowest lit step (1/16), and G815 Lights' night API (the G815's own RGB, when it is attached).
 /// Again = the saved levels back. The levels are kept in ~/.mantra_macro/night.json so a restart does not lose them.
 enum Night {
-    private struct Saved: Codable { var kb: Float?; var screen: Float?; var ext: [String: Int] }
+    private struct Saved: Codable { var kb: Float?; var screen: Float?; var ext: [String: Int]; var extContrast: [String: Int]? }
     private static let file = NSHomeDirectory() + "/.mantra_macro/night.json"
     private static func load() -> Saved? { (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } }
     static var isOn: Bool { load() != nil }
@@ -298,6 +298,7 @@ enum Night {
     static func toggle() -> String {
         if let s = load() {
             let ext = ExternalScreen.setAll(s.ext.isEmpty ? nil : s.ext)
+            if let c = s.extContrast, !c.isEmpty { _ = ExternalScreen.setAll(c, control: "contrast") }   // v50: contrast back too
             if let sc = s.screen { _ = MacScreen.set(Swift.max(sc, 0.25)) }           // never back into a dark screen
             if let k = s.kb { _ = MacBacklight.set(k) }
             g815(false)
@@ -306,10 +307,13 @@ enum Night {
             Engine.shared.say(t, GREYC, 1.5)
             return t
         }
-        let s = Saved(kb: MacBacklight.get(), screen: MacScreen.get(), ext: ExternalScreen.snapshot())
+        let s = Saved(kb: MacBacklight.get(), screen: MacScreen.get(), ext: ExternalScreen.snapshot(), extContrast: ExternalScreen.snapshot("contrast"))
         if let d = try? JSONEncoder().encode(s) { try? d.write(to: URL(fileURLWithPath: file)) }
         _ = MacScreen.set(0)
+        // v50 (Marko, 11.12.2026: "does not darken the screen of BenQ ... It darkens a little bit but not completely"): the
+        // backlight at its DDC minimum is still bright on the BenQ; contrast 0 with it takes the picture to black
         let ext = ExternalScreen.setAll(nil)
+        _ = ExternalScreen.setAll(nil, control: "contrast")
         _ = MacBacklight.set(1.0 / 16)
         g815(true)
         let t = "night on: Mac screen 0 %, external " + (s.ext.isEmpty ? "none" : ext) + ", keyboard light 6 % (lowest lit step)"
@@ -379,15 +383,15 @@ enum ExternalScreen {
         }
     }
     /// every attached external monitor's level, by system UUID (the night chord keeps them to give them back)
-    static func snapshot() -> [String: Int] {
+    static func snapshot(_ control: String = "luminance") -> [String: Int] {
         q.sync { () -> [String: Int] in
             var r: [String: Int] = [:]
-            for (i, _, u) in attached() { if let c = run(["display", String(i), "get", "luminance"]).flatMap({ Int($0) }) { r[u] = c } }
+            for (i, _, u) in attached() { if let c = run(["display", String(i), "get", control]).flatMap({ Int($0) }) { r[u] = c } }
             return r
         }
     }
     /// every attached external monitor to its saved level (by UUID), or to 0 (its DDC minimum) when none is given
-    static func setAll(_ levels: [String: Int]?) -> String {
+    static func setAll(_ levels: [String: Int]?, control: String = "luminance") -> String {
         q.sync { () -> String in
             cache.removeAll()
             let list = attached()
@@ -396,7 +400,7 @@ enum ExternalScreen {
             for (i, name, u) in list {
                 let want = levels == nil ? 0 : (levels?[u] ?? -1)
                 if want < 0 { continue }
-                parts.append(name + (run(["display", String(i), "set", "luminance", String(want)]) != nil ? " " + String(want) : " does not answer DDC/CI"))
+                parts.append(name + (run(["display", String(i), "set", control, String(want)]) != nil ? " " + String(want) : " does not answer DDC/CI"))
             }
             return parts.joined(separator: ", ")
         }
