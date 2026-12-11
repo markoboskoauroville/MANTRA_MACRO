@@ -250,3 +250,6 @@ for plain panels, `--see "<words>"` (screencapture + Vision OCR, ring on the fou
 `TARGET NOT ON SCREEN: ...`, exit 3), re-check every ~10 s while showing, result word `target-lost`. Env for tests only:
 NEEDMARKO_TEST=1 (no speech, no moving/fronting), NEEDMARKO_RECHECK=<s>. Why: a Suno human-check frame sat 20 min for a page on the cloud VM.
 Next (v50 or later): the drawing moves into the app (the guard's overlay module), needmarko stays the client.
+
+## v50 (11.12.2026)
+Marko: "the shortcut Ctrl+Alt+Cmd+F1 does not darken the screen of BenQ ... It darkens a little bit but not completely." The night chord set only the BenQ's DDC luminance to 0, and its lowest backlight is still bright. Now it also saves each external monitor's DDC contrast, sets it to 0 and gives it back (night.json gains extContrast). Tested with `macro fn night`: BenQ read back luminance 0 / contrast 0, then 100 / 50. Screen Brightness Darkening the Screen (DARKEN_THE_SCREENS) still registers the same key; Macro Recorder takes it first (its log ends 2.12.2026).
