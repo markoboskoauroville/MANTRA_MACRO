@@ -20,7 +20,13 @@ v46 (5.12.2026, Marko: "It needs to do its work without me ever stopping it"): a
 does nothing (unless the holder asks with esc_hold). --max-hold N (or GUARD_MAX_HOLD=N): the holder's own watchdog,
 one lease never renewed, 300 s ceiling. The lock never engages on the lock screen or over Secure Input (status: refused).
 
-    guard run [--what "<what>"] [--seconds N] [--max-hold N] [--no-restore] -- <command> [args]   one command, held while it runs
+    guard run [--what "<what>"] [--seconds N] [--max-hold N] [--no-restore] [--estimate N] [--spotlight T] [--no-dim] -- <command> [args]
+                                                    one command, held while it runs
+    guard spotlight <x,y,w,h | App | App|window=1 | App|<query> | off> [--caption C] [--estimate N] [--step S]   (v51)
+    guard estimate <seconds> [--step "step 3 of 7"] the corner clock's new estimate, counted from now (v51)
+  v51 THE SPOTLIGHT: every hold darkens every screen (0.4 s fade), waits 2 s so Marko notices, then the first action runs;
+  the hole follows the AX element / click / window worked on; ELAPSED and REMAINING (≈ end time) in the lower right corner.
+  Always pass --estimate N (seconds) so the countdown is honest. --no-dim (GUARD_DIM=0) only for very short invisible jobs.
     guard begin "<what>" [--seconds N] [--idle S] [--max-hold N]   a sequence: begin, then each step (macro do, guard run, ...), then end
     guard ping                                      the holder is still working (renews the lease; rarely needed)
     guard end [--linger MS]                         give it back now (MS at most the 4 s idle)
@@ -232,9 +238,20 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     mh = max_hold or os.environ.get('GUARD_MAX_HOLD')
     if mh:
         body['max_hold'] = float(mh)
+    # v51: the spotlight (Marko, 13.12.2026: "First you darken the screen, then you wait for two seconds so I can notice it,
+    # and then you start action"). Default on; GUARD_DIM=0 / --no-dim only for very short invisible jobs. GUARD_ESTIMATE=N
+    # (--estimate N): the corner clock counts down from N s (default: the lock's own seconds).
+    body['dim'] = os.environ.get('GUARD_DIM', '1') != '0'
+    if os.environ.get('GUARD_ESTIMATE'):
+        body['estimate'] = float(os.environ['GUARD_ESTIMATE'])
     while True:
         r = _call('POST', '/lock', body)
         if r.get('ok'):
+            if os.environ.get('GUARD_SPOTLIGHT'):
+                spotlight(os.environ['GUARD_SPOTLIGHT'])
+            settle = (r.get('settle_ms') or 0) / 1000.0
+            if settle > 0:
+                time.sleep(min(settle, 3.0))      # dark first, 2 s for him to notice, then the first action
             if not r.get('nested'):
                 _say('held by %s: %s' % (o, what), quiet)
             if r.get('refront'):
@@ -260,6 +277,56 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
         time.sleep(0.3)
         if status().get('lock') != 'on':
             wait_idle(IDLE_S, 2)
+
+
+def spotlight_body(target):
+    """'x,y,w,h' (screen points) | 'App' (its front window) | 'App|window=1' | 'App|<query>' (role=button&title=Save, #id,
+    ref:w0/3, or a label) | 'off'"""
+    t = (target or '').strip()
+    if t in ('off', 'none'):
+        return {'off': True}
+    parts = t.split(',')
+    if len(parts) == 4:
+        try:
+            x, y, w, h = (float(v) for v in parts)
+            return {'rect': {'x': x, 'y': y, 'w': w, 'h': h}}
+        except ValueError:
+            pass
+    if t.startswith('app:'):
+        t = t[4:]
+    app, _, q = t.partition('|')
+    body = {'app': app.strip()}
+    if q.strip():
+        body['q'] = q.strip()
+    return body
+
+
+def spotlight(target, caption=None, estimate=None, step=None):
+    """POST /spotlight: the hole on a rect, a window or an element (v51). Returns the answer."""
+    body = spotlight_body(target) if target else {}
+    if caption:
+        body['caption'] = caption
+    if estimate is not None:
+        body['estimate'] = float(estimate)
+    if step:
+        body['step'] = step
+    try:
+        return _call('POST', '/spotlight', body, timeout=15)
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def estimate(seconds=None, step=None):
+    """POST /estimate: the holder's new estimate (seconds from now) and/or its step ("step 3 of 7")."""
+    body = {}
+    if seconds is not None:
+        body['seconds'] = float(seconds)
+    if step:
+        body['step'] = step
+    try:
+        return _call('POST', '/estimate', body)
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
 
 
 def ping(own=None):
@@ -461,6 +528,27 @@ def main(argv):
     mh = _opt(a, '--max-hold', None) if cmd in ('begin', 'run') else None
     if mh:
         os.environ['GUARD_MAX_HOLD'] = str(mh)
+    if cmd in ('begin', 'run'):          # v51: the spotlight and its clock
+        if _opt(a, '--no-dim', flag=True):
+            os.environ['GUARD_DIM'] = '0'
+        est = _opt(a, '--estimate', None)
+        if est:
+            os.environ['GUARD_ESTIMATE'] = str(est)
+        sp = _opt(a, '--spotlight', None)
+        if sp:
+            os.environ['GUARD_SPOTLIGHT'] = sp
+    if cmd == 'spotlight':
+        cap = _opt(a, '--caption', None)
+        est = _opt(a, '--estimate', None)
+        step = _opt(a, '--step', None)
+        r = spotlight(' '.join(a), cap, est, step)
+        print(json.dumps(r, ensure_ascii=False))
+        return 0 if r.get('ok') else 1
+    if cmd == 'estimate':
+        step = _opt(a, '--step', None)
+        r = estimate(float(a[0]) if a else None, step)
+        print(json.dumps(r, ensure_ascii=False))
+        return 0 if r.get('ok') else 1
     if cmd == 'begin':
         secs = int(_opt(a, '--seconds', 60))
         idle = float(_opt(a, '--idle', LEASE_IDLE_S))

@@ -310,7 +310,7 @@ final class Spotlight {
                 let t = AXApi.target(j, ae)
                 guard let e = t.el, let f = AXApi.frame(e) else { return (["ok": false, "error": t.error.isEmpty ? "the element has no frame" : t.error], 404) }
                 rect = f; what = "element " + t.ref
-            } else if let (w, ref) = AXApi.window(ae, j["window"]), let f = AXApi.frame(w) {
+            } else if let (w, ref) = AXApi.window(ae, q["window"]), let f = AXApi.frame(w) {
                 rect = f; what = "window " + ref
             } else { return (["ok": false, "error": "no window of " + name], 404) }
         }

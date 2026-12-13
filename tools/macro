@@ -6,6 +6,10 @@
 #   macro recalibrate "<name>"     move the macro's clicks to where its window is now; prints the report (v8)
 #   macro view "<name>" ["App"]    store the view now: the windows under its clicks (only App's, if given) (v8)
 #   macro ax-read "<app>"  /  macro ax-press "<app>" "<label>"  /  macro ax-quit "<app>"   (v10, the Star API)
+#   v51 ACCESSIBILITY FIRST: macro ax-apps | ax-windows | ax-tree | ax-find | ax-get | ax-do | ax-click | ax-set | ax-focus |
+#     ax-type | ax-menu | ax-window | ax-wait | ax-observe | ax-focused | ax-at  (macro ax-help; docs/AX_API.md)
+#   v51 THE SPOTLIGHT: macro spotlight <x,y,w,h | App | "App|query" | off> [--estimate N]; every guarded run darkens the
+#     screens, waits 2 s, then acts; MACRO_DIM=0 skips it for a short invisible job; MACRO_ESTIMATE=N for the corner clock
 #   macro capture-page "x,y,w,h"|front [down|up] [file.png]   the whole page as one picture, scrolled and stitched (v11)
 #   macro capture-window "<app or title>" [file.png]   that window's own pixels, also on another Space or behind others (v13)
 #   macro capture-screen <display name part | 1,2..> [file.png]   /   macro capture-rect "x,y,w,h" [file.png]   (v13)
@@ -123,11 +127,19 @@ print("emergency:", s.get("emergency", "macro release-all"))'
     echo "Macro Recorder did not answer in 2 s: killing it (the OS drops its event tap with it)" >&2
     pkill -9 -x MacroRecorder; sleep 1; open -g -a "Macro Recorder (Mantra)"; echo "released (Macro Recorder killed and started again)"; exit 0 ;;
 esac
+# v51 (13.12.2026): accessibility first. Every ax-* verb but the four old inbox ones (ax-read, ax-press, ax-quit,
+# ax-focus-end) and `spotlight` go to the HTTP API through tools/macro_ax.py (docs/AX_API.md)
+case "$1" in
+  ax-read|ax-press|ax-quit|ax-focus-end) ;;
+  ax-*|spotlight)
+    SELF=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0")
+    exec python3 "$(dirname "$SELF")/macro_ax.py" "$@" ;;
+esac
 IN="$HOME/.mantra_macro/inbox"; mkdir -p "$IN"
 id="$(date +%s)-$$"
 case "$1" in
   run) printf 'run: %s\n' "$2" > "$IN/$id.part" ;;
-  do)  { [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; [ -n "$MACRO_MAX_HOLD" ] && printf '; max-hold: %s\n' "$MACRO_MAX_HOLD"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
+  do)  { [ "${MACRO_DIM:-1}" = 0 ] && printf '; no-dim\n'; [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; [ -n "$MACRO_MAX_HOLD" ] && printf '; max-hold: %s\n' "$MACRO_MAX_HOLD"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
   lock) # v27: through the guard (owner = this Claude session, queue, idle wait, his keys given back at unlock)
         if command -v guard >/dev/null 2>&1 && [ "${GUARD:-1}" != 0 ]; then
           out=$(guard begin --seconds "${3:-600}" "${2:-working}" 2>&1); case "$out" in *"guard: held by"*) echo "lock on"; exit 0;; *) echo "error: $out"; exit 1;; esac
@@ -179,6 +191,8 @@ case "$1" in
     if [ "${MACRO_GUARD:-1}" != 0 ] && [ "${GUARD:-1}" != 0 ] && command -v guard >/dev/null 2>&1; then
       secs=$(( ${MACRO_TIMEOUT:-120} + 5 ))
       why=$(printf 'Macro Recorder: %s %s' "$1" "$(printf '%s' "$2" | head -c 60)" | tr -d '"\\' | tr '\n' ' ')
+      [ "${MACRO_DIM:-1}" = 0 ] && export GUARD_DIM=0          # v51: no spotlight for a very short invisible job
+      [ -n "$MACRO_ESTIMATE" ] && export GUARD_ESTIMATE="$MACRO_ESTIMATE"
       if guard begin --seconds "$secs" "$why" >/dev/null 2>&1; then
         trap 'guard end --linger "${MACRO_LINGER:-2500}" >/dev/null 2>&1' EXIT
       fi
