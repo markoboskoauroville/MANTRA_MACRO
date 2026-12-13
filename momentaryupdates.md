@@ -1,5 +1,10 @@
 # Macro Recorder: momentary updates
 
+## 13.12.2026: accessibility first, any app by API
+> "Please update, upgrade my macro recorder to use accessibility as much as possible. Instead of clicking on the windows and doing it in a primitive way, it uses accessibility to do its tasks. Especially through API calls, you should be able to control any app through macro recorder accessibility feature."
+
+**Status:** in progress 13.12.2026.
+
 ## 25.11.2026: the input guard, taking over and giving back
 > "Please, you need to work on that. You need to work on screen taking over and giving it back. Again, the same issue. We are going backwards. We are downgrading instead of upgrading. I have a system already in place which just shows that you took over and that I can take over. And now it's not appearing anymore. And also this system is so buggy. I see you have finished the task and I still cannot use my computer for a long time. Why? Can you please improve this system of taking over so it works as it's supposed to work?"
 
