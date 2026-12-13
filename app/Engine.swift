@@ -438,7 +438,7 @@ final class Engine: ObservableObject {
         releaseRunLock()
     }
     static func usesInput(_ text: String) -> Bool {
-        let commands = #"(Click|MouseClick|MouseMove|MouseClickDrag|Send|SendInput|SendEvent|SendPlay|SendText|AXClick|AXPress|AXType|AXMenu|WinActivate|WinWaitActive|MenuSelect|WinMove|WinSnap|WinMinimize|WinMaximize|WinRestore|WinMoveTop|WinMoveBottom|ClickImage|WaitImage|ClickText|WaitText|KeyWait|BlockInput)"#
+        let commands = #"(Click|MouseClick|MouseMove|MouseClickDrag|Send|SendInput|SendEvent|SendPlay|SendText|AXClick|AXPress|AXType|AXMenu|AXWindow|WinActivate|WinWaitActive|MenuSelect|WinMove|WinSnap|WinMinimize|WinMaximize|WinRestore|WinMoveTop|WinMoveBottom|ClickImage|WaitImage|ClickText|WaitText|KeyWait|BlockInput)"#
         return text.range(of: "(?im)^\\s*(?:" + commands + ")\\b", options: .regularExpression) != nil
     }
 

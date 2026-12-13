@@ -635,7 +635,9 @@ enum AXApi {
     static func set(_ a: NSRunningApplication, _ ae: AXUIElement, _ j: [String: Any]) -> [String: Any] {
         let name = normAttr(j["attribute"] as? String ?? "AXValue")
         guard let raw = j["value"] else { return ["ok": false, "error": "set needs a value"] }
-        let t = target(j, ae)
+        let q0 = queryOf(j)
+        // no element named: the app itself (AXManualAccessibility, AXEnhancedUserInterface, AXFrontmost)
+        let t = (q0["ref"] == nil && !hasQuery(q0) && !(q0["focused"] as? Bool ?? false)) ? (el: Optional(ae), ref: "app", error: "") : target(j, ae)
         guard let e = t.el else { return ["ok": false, "error": t.error] }
         if isSecure(e) { return ["ok": false, "error": "refused: a password field (AXSecureTextField) is never touched", "code": 403] }
         let cur = get(e, name)
@@ -742,6 +744,8 @@ enum AXApi {
         return o
     }
     static func pickItem(_ items: [AXUIElement], _ name: String) -> AXUIElement? {
+        // "#2" = the second item (status items often have no words: "#1 > Connect")
+        if name.hasPrefix("#"), let n = Int(name.dropFirst()) { return n >= 1 && n <= items.count ? items[n - 1] : nil }
         var best: (AXUIElement, Int)?
         for i in items { let l = menuLabel(i); if l.isEmpty { continue }; if let g = grade(l, name, exact: false), best == nil || g < best!.1 { best = (i, g); if g == 0 { break } } }
         return best?.0
@@ -1044,6 +1048,7 @@ enum AXApi {
         case "attr": out = attr(ae, j)
         case "menu": out = menu(a, ae, j)
         case "type": j["fallback"] = j["fallback"] ?? "keys"; out = type(a, ae, j)
+        case "window": out = windowOp(a, ae, j)
         default: out = ["ok": false]
         }
         out["app"] = a.localizedName ?? appName

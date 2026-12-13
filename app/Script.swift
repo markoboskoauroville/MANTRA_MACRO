@@ -887,6 +887,7 @@ enum Script {
         ("AXGetValue",     "AXGetValue(\"TextEdit\", \"role=textarea\")", "The element's value (or another attribute) as text (v51)."),
         ("AXMenu",         "AXMenu \"TextEdit\", \"Format > Font > Bold\"", "Press a menu item (menu bar, then the app's status items) by its path. Returns 1 or 0 (v51)."),
         ("AXType",         "AXType \"TextEdit\", \"hello\" [, \"query\"]", "Put the text into the focused (or given) field through Accessibility; keys only as the last way. Returns the route or 0 (v51)."),
+        ("AXWindow",       "AXWindow \"Google Chrome\", \"focus\", \"Mantreshvar\"", "Raise, focus, move, resize, minimize, full-screen or close a window through Accessibility (no click) (v51)."),
         ("AXWait",         "AXWait \"TextEdit\", \"title=Save\", 10 [, \"disappears\"]", "Wait until the element appears (disappears, is enabled). Returns 1 or 0 (v51)."),
         ("WinExist",       "WinExist(\"Google Chrome\")",               "1 when an app or window with that name is open."),
         ("WinActive",      "WinActive(\"iTerm\")",                      "1 when that app is the one in front (v17)."),
@@ -1762,6 +1763,16 @@ enum Script {
                 try I.host.sleep(0)
                 let r = AXApi.script("type", toStr(a(v, 0)), a(v, 2).map { toStr($0) } ?? "", ["text": toStr(a(v, 1))], clicker: axClick(I))
                 return (r["ok"] as? Bool ?? false) ? .str(r["route"] as? String ?? "ax") : .num(0)
+            }
+            // AXWindow "App", "focus" [, "window title part or index"] [, x, y, w, h] -> 1 or 0: raise, focus, move, resize, frame,
+            // minimize, unminimize, fullscreen, exit-fullscreen, close, zoom, through Accessibility (no click on the title bar)
+            H["axwindow"] = { I, v, line in
+                try I.host.sleep(0)
+                var extra: [String: Any] = ["op": toStr(a(v, 1))]
+                if let w = a(v, 2) { let t = toStr(w); if let n = Int(t) { extra["window"] = n } else if !t.isEmpty { extra["window"] = t } }
+                for (i, k) in ["x", "y", "w", "h"].enumerated() { if let x = a(v, 3 + i) { extra[k] = try toNum(x, line) } }
+                let r = AXApi.script("window", toStr(a(v, 0)), "", extra, clicker: axClick(I))
+                return .num((r["ok"] as? Bool ?? false) ? 1 : 0)
             }
             // AXWait "App", "query", seconds [, "appears" | "disappears" | "enabled"] -> 1 or 0
             H["axwait"] = { I, v, line in
