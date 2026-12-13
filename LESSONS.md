@@ -379,3 +379,22 @@ Chrome's own full-screen Spaces (only the throwaway window).
 1. The media key arrives with the real modifier flags, so ctrl and alt entries beside the plain one never leak: the tap needs an exact set match (Fn itself is not counted).
 2. The Mac screen is DisplayServicesGetBrightness/SetBrightness (private, no BetterDisplay); an external monitor is DDC/CI only (m1ddc), found again at each press and read for its own maximum; software dimming is not brightness and is never used.
 3. DDC works on this MacBook Pro M1 Pro over the built-in HDMI port (BenQ read, written, read back). Other Apple Silicon Macs (e.g. Mac mini HDMI) may not answer: then the key does nothing and the log says so.
+
+## v51 (13.12.2026): accessibility first, the spotlight and its clock
+1. A request body that carries both the element's query and the value to set must keep them apart: `set` first used every
+   body key as a filter, so `value: "hello"` searched for an element whose value WAS "hello" and found none. The value to
+   set is never a filter; `match_value` filters by value.
+2. The spotlight's 2 s notice must not count as the holder's idle time: the lease drops after 4 s without a guarded step, and
+   a `guard run` was lifted as "idle" 4.4 s after the dark began (2.4 s of it were the notice). The idle clock now starts at
+   readyAt, and guard.py pings right after its settle sleep.
+3. `sharingType = .none` keeps the dark panels out of `screencapture` on this macOS (15): OCR and captures see the real
+   screen. For screenshots of the spotlight itself: `POST /spotlight {"capture": true}` (or MACRO_SPOT_CAPTURE=1 at launch).
+4. AX hit-testing (AXUIElementCopyElementAtPosition) at a point under our own click-through panels can answer with our own
+   process: our pid never counts as "covering" an element, and the hole falls back to a box round the point.
+5. Calculator (macOS 15) has identifiers on every key (`#Seven`, `#Multiply`, `#Equals`, `#AllClear`): identifiers are the
+   stable way in; the display is the second AXStaticText. TextEdit's text view is `#First Text View` (AXTextArea, AXValue settable).
+6. `open -g -a TextEdit` already makes an Untitled document; File > New makes a second one, so "the text area disappears"
+   never comes true while the first is open: wait on the window (title) instead of the role.
+7. A test that darkens the screens must check that Marko is not working with his hands: the HID idle time read 0 s while
+   another worker drove the Mac and while Marko activated a plugin himself. Darkness over his own work stopped the tests
+   (13.12.2026): ask the master before any visible test.

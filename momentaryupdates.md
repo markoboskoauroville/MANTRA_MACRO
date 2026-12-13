@@ -3,7 +3,7 @@
 ## 13.12.2026: the spotlight while anything is tested
 > "While you are testing anything, you need to darken the screen and highlight only what you are testing. So everything is dark and I can see it's like a spotlight. Aha, you are here, you are testing this. When everything becomes dark, I keep my hands off. There is no more taking over like before. We are doing this now gentle and in an un-forceful way and in an un-shocking way. First you darken the screen, then you wait for two seconds so I can notice it, and then you start action. So first, before you do anything, you are taking over my computer to do testing. We are going into a kind of darkness, and then you highlight things you need to work on."
 
-**Status:** in progress 13.12.2026.
+**Status:** built 13.12.2026 as v51 (GitHub, release Latest), installed; see TAKEOVER v51 for tests and what is not verified.
 
 Addition, the same day:
 > "Another request is you are taking over the screen, the computer, to do the testing. Great. Spot spotting highlighting. Where are you? What are you doing? Great. But I need to have a countdown upper lower right corner time, how much you are in the testing. This is time going forward and then backwards going time, estimated time to finish."
@@ -11,7 +11,7 @@ Addition, the same day:
 ## 13.12.2026: accessibility first, any app by API
 > "Please update, upgrade my macro recorder to use accessibility as much as possible. Instead of clicking on the windows and doing it in a primitive way, it uses accessibility to do its tasks. Especially through API calls, you should be able to control any app through macro recorder accessibility feature."
 
-**Status:** in progress 13.12.2026.
+**Status:** built 13.12.2026 as v51 (GitHub, release Latest), installed; see TAKEOVER v51 for tests and what is not verified.
 
 ## 25.11.2026: the input guard, taking over and giving back
 > "Please, you need to work on that. You need to work on screen taking over and giving it back. Again, the same issue. We are going backwards. We are downgrading instead of upgrading. I have a system already in place which just shows that you took over and that I can take over. And now it's not appearing anymore. And also this system is so buggy. I see you have finished the task and I still cannot use my computer for a long time. Why? Can you please improve this system of taking over so it works as it's supposed to work?"

@@ -1,5 +1,34 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+## v51 (13.12.2026): accessibility first, and the spotlight with its clock
+Marko, 13.12.2026 (momentaryupdates.md, word for word): control any app through Macro Recorder's accessibility by API; and
+"first you darken the screen, then you wait for two seconds ... then you highlight things you need to work on", with a
+lower-right clock "time going forward and then backwards going time, estimated time to finish".
+
+New files: `app/AXApi.swift` (the AX engine: apps, windows, tree, find, attr, act/press, set, focus, type, menu incl. status
+items, window ops, wait, observe, focused, at; refs `w0/3/1`; queries; the route AX -> own-frame click -> OCR; refusals),
+`app/Spotlight.swift` (the dark panels, the hole, the caption, the ELAPSED/REMAINING clock, POST/GET /spotlight),
+`tools/macro_ax.py` (client + `macro ax-*`), `docs/AX_API.md` (every verb with an example). Touched: Lock.swift (routes /ax,
+/spotlight, /estimate off the main thread; Options dim/estimate; dark at engage, fade then give-back at off, fast fade at TAKE
+OVER/release-all/PAUSE; settle_ms in the /lock answer; idle clock starts after the notice), Engine.swift (`; no-dim`, the
+player waits for readyAt, every Click moves the hole first, AX* commands count as input), Script.swift (AXPress, AXSetValue,
+AXGetValue, AXMenu, AXType, AXWait, AXWindow), tools/guard.py (--estimate, --spotlight, --no-dim, `guard spotlight`, `guard
+estimate`), tools/macro (ax-* and spotlight to macro_ax.py; MACRO_DIM, MACRO_ESTIMATE).
+Kept as they were: ax-read, ax-press, ax-quit, ax-focus-end, AXClick, MenuSelect (inbox and script).
+Install: `gh release download v51`, unzip, `codesign --force --deep -s "Mantra Apps"`, quit with `macro ax-quit` when
+`macro status` says lock off and no runs, `open -g -a "Macro Recorder (Mantra)" --args --login`. Accessibility stayed granted
+after the re-sign (GET /ax answers trusted: true).
+Tests 13.12.2026 (scratchpad axtest.py): Calculator tree, find (identifiers), 7 x 6 = pressed by AX (route ax) and 42 read
+back, window move; TextEdit File > New (guarded, spotlight), text area waited for, type append through AX (verified, no keys),
+value read back, window frame, observe, close + Delete in the sheet; Finder windows, menu list, menu item found; WhatsApp
+refused; script commands in one `macro do` (route ax, 42, AXWindow move 1). Spotlight: dark on both displays, caption, clock
+"ELAPSED 0:01 / REMAINING 0:23 ≈ 05:36" lower right of each display, hole with orange edge on Calculator's 7; dark began
+>= 2.4 s before the first action. Found and fixed in the same version: set filtered by its own value; the notice ate the
+lease's idle time. Tests on screen were STOPPED at the master's word (Marko was working with his hands): see "not verified".
+Not verified on screen: the "+m:ss over" line (shown by GET /spotlight only), the hole sitting on the target during the notice
+for AX fallbacks, the fixes of the last build seen running, System Settings read-only tree (not opened), a real
+ax-frame-click / OCR fallback, keys fallback of ax-type, Chrome AX (AXManualAccessibility) for the rewritten catalogue actions.
+
 ## 7.12.2026: the guard asks the Dispatcher first (tools/guard.py only, no rebuild); what the next version must change
 
 Marko, 7.12.2026: "make sure dispatcher also works with multiple open apps. We now have a guard: when the macro recorder is

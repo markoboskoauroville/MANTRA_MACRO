@@ -13,6 +13,13 @@ of their own; the eye is Swift (ScreenCaptureKit and a template match with Accel
 Python and no OpenCV. The Lua files stay in the repository until Marko has played his own macros with
 the Swift app; nothing loads them any more.
 
+## Accessibility first, and the spotlight (v51, 13.12.2026)
+Any app is driven through its Accessibility tree by API: `POST 127.0.0.1:8829/ax/<verb>` (apps, windows, tree, find, attr,
+act/press, set, focus, type, menu, window, wait, observe, focused, at), `macro ax-*`, Python `tools/macro_ax.py`, and the script
+commands AXPress, AXSetValue, AXGetValue, AXMenu, AXType, AXWait, AXWindow. AX first, a click at the element's own frame
+centre second, OCR last; the answer names the route. Every guarded run darkens the screens (the spotlight), waits 2 s, keeps a
+hole on what is worked on and shows ELAPSED / REMAINING in the lower right. Everything: docs/AX_API.md.
+
 ## Visual triggers and concurrent runs (v35)
 
 - Select a macro and press **VISUAL TRIGGER**. The first picker captures the button/image; the second captures the
