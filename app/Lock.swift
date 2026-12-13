@@ -143,7 +143,15 @@ final class InputLock {
     /// v46: escHold 0 = Escape does nothing (the default: Marko, 5.12.2026, "without me ever stopping it"); only a holder that
     /// asks for it (esc_hold, Talk Mode's own mode) gets Escape-held-to-end back. maxHold: the holder's own watchdog (<= 300 s).
     struct Options { var passKeys = false; var plainBar = false; var noBlob = false; var escHold: TimeInterval = 0; var beat: TimeInterval = 0
-                     var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false; var maxHold: TimeInterval = 0 }
+                     var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false; var maxHold: TimeInterval = 0
+                     var dim = true; var estimate: TimeInterval = 0 }      // v51: the spotlight (Spotlight.swift) and its clock
+    // v51: the spotlight. dimThis: this lock darkens the screens (Claude's holders and runs; not Marko's own MACRO runs, not
+    // --no-dim). giveBack: the guard's give-back, run after the spotlight has faded out (0.4 s).
+    private var dimThis = true
+    private var estimateSecs: TimeInterval = 0
+    private var giveBack: (() -> Void)?
+    var givingBack: Bool { giveBack != nil }
+    func flushGiveBack() { let g = giveBack; giveBack = nil; g?() }
     // v34: the lease
     static let LEASE_IDLE: TimeInterval = 4          // no guarded step for this long: the Mac is his again
     static let LEASE_CAP: TimeInterval = 60          // one lease at most this long ...
@@ -172,7 +180,7 @@ final class InputLock {
     // MARK: the engine's side: a run starts and ends
 
     /// A script starts. Returns nil when it may run, else why it is refused.
-    func runBegin(name: String, by: Caller, seconds: Int?, hard: Int) -> String? {
+    func runBegin(name: String, by: Caller, seconds: Int?, hard: Int, dim: Bool = true) -> String? {
         if by == .claude {
             if state == .overridden { return "overridden by Marko: the Mac is his until he gives it back (the orange blob GIVE THE MAC BACK TO CLAUDE)" }
             if state == .requested { return "waiting for Marko: he has not yet clicked CLAUDE ASKS FOR THE MAC" }
@@ -188,6 +196,7 @@ final class InputLock {
             let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
             restoreAfter = idle < 60
             lockCaller = who + " run: " + name
+            dimThis = dim; estimateSecs = Double(seconds ?? 0)
         }
         engage(name, seconds: t, hard: min(Int(InputLock.CEILING), hard), manual: false)
         return nil
@@ -264,7 +273,10 @@ final class InputLock {
         try? FileManager.default.removeItem(atPath: markerPath)
         if wasOn {
             GuardBook.shared.caller = lockCaller.isEmpty ? (o.isEmpty ? who : o) : lockCaller        // v46: who asked, in the log
-            GuardBook.shared.finish(ended, restore: r, holder: o)      // v48: no "You can use the computer now" (the bar going away says it)
+            // v51: the spotlight fades out first (0.4 s), then his app, window, caret and keys come back
+            let reason = ended
+            giveBack = { GuardBook.shared.finish(reason, restore: r, holder: o) }      // v48: no "You can use the computer now"
+            Spotlight.shared.end { [weak self] in self?.flushGiveBack() }
         }
         lockCaller = ""
     }
@@ -276,6 +288,7 @@ final class InputLock {
         queue.removeAll()
         // v46: the emergency way out stops the macros that use his keyboard and mouse too: nothing clicks on unguarded
         Engine.shared.stopInputRuns()
+        Spotlight.shared.end(fast: true)          // v51: the dark goes at once
         if state == .on { ended = why; off() }
         else {
             closeBars(); closeBlob(); removeTap()
@@ -320,6 +333,7 @@ final class InputLock {
             ownerDepth += 1
             if pid > 0 && !ownerPids.contains(pid) { ownerPids.append(pid) }
             if !restore { restoreAfter = false }
+            if options.estimate > 0 { Spotlight.shared.setEstimate(options.estimate) }
             on(text, seconds: seconds)
             return ["ok": true, "lock": state.rawValue, "depth": ownerDepth, "nested": true, "lease": leaseInfo()]
         }
@@ -330,7 +344,7 @@ final class InputLock {
             extra.forEach { r[$0.key] = $0.value }
             return r
         }
-        if GuardBook.shared.finishing { return busy("(giving back)", "the last lock is still giving Marko his keys back") }
+        if GuardBook.shared.finishing || givingBack { return busy("(giving back)", "the last lock is still giving Marko his keys back") }
         if state == .on {
             return busy(manualHold ? (owner.isEmpty ? "macro lock" : owner) : "macro run",
                         "held by " + (manualHold ? (owner.isEmpty ? "macro lock" : owner) : "a macro run"))
@@ -347,6 +361,8 @@ final class InputLock {
         escHold = options.escHold > 0 ? max(1, min(5, options.escHold)) : 0      // v46: 0 = Escape never ends it
         beatEvery = max(0, min(60, options.beat)); lastBeat = Date(); ended = ""
         GuardBook.shared.placeFront = options.placeFront
+        dimThis = options.dim
+        estimateSecs = options.estimate > 0 ? options.estimate : Double(seconds)
         lockCaller = o
         if beatEvery > 0 {           // beating (Talk Mode's Space Mode, Marko's own mode): the beat is the watchdog, two hours at most
             who = "CLAUDE"; leased = false; engage(text, seconds: 0, hard: 7200, manual: true)
@@ -366,7 +382,8 @@ final class InputLock {
         GuardBook.shared.placeFront = false
         if state != .on { let p = problem ?? "the lock did not come on"; owner = ""; ownerDepth = 0; ownerPid = 0; ownerPids = []; leased = false; lockCaller = ""
                           return ["ok": false, "error": p, "refused": refused] }
-        var r: [String: Any] = ["ok": true, "lock": state.rawValue, "depth": 1, "lease": leaseInfo(), "his_app": GuardBook.shared.frontName]
+        var r: [String: Any] = ["ok": true, "lock": state.rawValue, "depth": 1, "lease": leaseInfo(), "his_app": GuardBook.shared.frontName,
+                                "dim": Spotlight.shared.active, "settle_ms": max(0, Int(Spotlight.shared.readyAt.timeIntervalSinceNow * 1000))]
         // the same holder came back after a pause: its own app and field come front again, so its next step lands there
         if let back = GuardBook.shared.refrontHolder(o) { r["refront"] = back }
         return r
@@ -433,6 +450,7 @@ final class InputLock {
         escSince = nil
         GuardBook.shared.caller = lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller      // v46
         GuardBook.shared.finish("paused", restore: restoreAfter, holder: owner)
+        Spotlight.shared.end(fast: true)          // v51: paused = his Mac: no dark
         bars.forEach { $0.text.text = barText() }
     }
     /// v29: RESUME. The time the pause took is added to the watchdog and the countdown; his place now is written down
@@ -449,9 +467,10 @@ final class InputLock {
         GuardBook.shared.begin(lastText)
         if let a = macroApp, !a.isTerminated { a.activate() }
         macroApp = nil
+        if dimThis && who == "CLAUDE" { Spotlight.shared.begin(lastText); if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) } }
         bars.forEach { $0.text.text = barText() }
     }
-    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0 }
+    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0; dimThis = true; estimateSecs = 0 }
     /// v46: ⌃⌥⌘Esc held down right now, read from the hardware key state (left or right modifiers)
     static func chordDown() -> Bool {
         let k = { (c: CGKeyCode) in CGEventSource.keyState(.hidSystemState, key: c) }
@@ -485,6 +504,7 @@ final class InputLock {
     /// Marko pressed TAKE OVER (or held Escape for a second). The running macro stops at its next step.
     func takeOver() {
         guard state == .on else { return }
+        Spotlight.shared.end(fast: true)          // v51: TAKE OVER fades the dark out at once
         if ended.isEmpty { ended = "takeover" }
         GuardBook.shared.caller = lockCaller.isEmpty ? (owner.isEmpty ? who : owner) : lockCaller      // v46: who held it, in the log
         lockCaller = ""
@@ -558,7 +578,8 @@ final class InputLock {
         endAt = seconds > 0 ? Date().addingTimeInterval(Double(seconds)) : nil
         // v34: a held lease keeps its own watchdog: a nested lock never pushes the 90 s further
         if state != .on || (!leased && beatEvery == 0) { deadline = Date().addingTimeInterval(Double(hard)) }
-        if state == .on { bars.forEach { $0.text.text = barText() }; return }
+        if state == .on { bars.forEach { $0.text.text = barText() }; if Spotlight.shared.active { Spotlight.shared.setCaption(text) }; return }
+        flushGiveBack()                // v51: a give-back still waiting for the fade happens now, before his place is read again
         ended = ""
         // v46: never over the lock screen or the login window: the lock stays off, written down. A password field (Secure
         // Input) is never blocked either: macOS hides every key from every event tap while it is on, so his keys always reach
@@ -595,6 +616,11 @@ final class InputLock {
         GuardBook.shared.begin(text)                     // v27: where Marko is now, to give it back
         showBars()
         state = .on
+        // v51: the spotlight: the screens go dark (0.4 s), the first action waits 2 s more (readyAt)
+        if dimThis && who == "CLAUDE" && pausedAt == nil {
+            Spotlight.shared.begin(text)
+            if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) }
+        }
         try? (owner.isEmpty ? text : owner + ": " + text).write(toFile: markerPath, atomically: true, encoding: .utf8)   // v34: startupCheck
         visCheckAt = Date().addingTimeInterval(0.4)
         BlobCenter.shared.lockTaken()      // v48: only clears an old done blob, none is shown any more;      // (Marko's own MACRO runs give no notice)  // v32: a pending "You can use the computer now" waits again
@@ -704,7 +730,7 @@ final class InputLock {
          "app_hidden": NSApp.isHidden, "problem": barProblem]
     }
     /// v34: the displays changed while it is held (BenQ plugged, layout moved): the bars are rebuilt on every screen.
-    func screensChanged() { if state == .on { showBars() } }
+    func screensChanged() { if state == .on { showBars() }; Spotlight.shared.screensChanged() }
 
     // v25 (13.11.2026, Marko: "center all the text and all the buttons ... Everything must be in the same place. Eyes are
     // following."): the text and TAKE OVER are ONE group centred on the screen's centre line, the text a fixed width so the
@@ -937,6 +963,23 @@ final class LockServer {
             c.send(content: Data(h.utf8) + d, completion: .contentProcessed { _ in c.cancel() })
             return
         }
+        // v51: the accessibility API and the spotlight answer off the main thread (AX calls can take seconds; waits even more)
+        if path == "/ax" || path.hasPrefix("/ax/") || path.hasPrefix("/ax?") || path == "/spotlight" || path == "/estimate" {
+            let r: ([String: Any], Int)
+            if path == "/spotlight" { r = Spotlight.shared.api(method, j) }
+            else if path == "/estimate" {
+                r = DispatchQueue.main.sync { () -> ([String: Any], Int) in
+                    guard Spotlight.shared.active else { return (["ok": false, "error": "the spotlight is off"], 409) }
+                    Spotlight.shared.setEstimate((j["seconds"] as? NSNumber)?.doubleValue, step: j["step"] as? String)
+                    var o = Spotlight.shared.status(); o["ok"] = true; return (o, 200)
+                }
+            } else { r = AXApi.handle(method, path, j) }
+            let d = (try? JSONSerialization.data(withJSONObject: r.0)) ?? Data("{}".utf8)
+            let phrase = [200: "OK", 403: "Forbidden", 404: "Not Found", 408: "Request Timeout", 409: "Conflict"][r.1] ?? "Error"
+            let h = "HTTP/1.1 \(r.1) \(phrase)\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
+            c.send(content: Data(h.utf8) + d, completion: .contentProcessed { _ in c.cancel() })
+            return
+        }
         DispatchQueue.main.sync {
             let L = InputLock.shared
             switch (method, path) {
@@ -954,6 +997,8 @@ final class LockServer {
                 op.beat = (j["beat"] as? Double) ?? Double(j["beat"] as? Int ?? 0)
                 op.idle = (j["idle"] as? Double) ?? Double(j["idle"] as? Int ?? Int(InputLock.LEASE_IDLE))     // v34: the lease
                 op.placeFront = (j["place"] as? String) == "front"       // v34: tests: his place = the app in front now
+                op.dim = j["dim"] as? Bool ?? true                        // v51: the spotlight; false = --no-dim
+                op.estimate = (j["estimate"] as? NSNumber)?.doubleValue ?? 0
                 out = L.guardLock(j["text"] as? String ?? "working", seconds: j["seconds"] as? Int ?? 60, owner: j["owner"] as? String ?? "",
                                   pid: pid_t(j["pid"] as? Int ?? 0), restore: j["restore"] as? Bool ?? true, options: op)
             // v29: PAUSE / RESUME (Pause.swift), for Claude Control and `macro pause|resume|pause-status`

@@ -882,6 +882,12 @@ enum Script {
         ("PixelGetColor",  "PixelGetColor(x, y)",                     "The colour at x, y as \"0xRRGGBB\"."),
         ("WinActivate",    "WinActivate \"Google Chrome\"",             "Bring the app with that name to the front."),
         ("AXClick",        "AXClick \"Claude\", \"Prompt\"",            "Click the middle of that app's element with this label (or role), found through Accessibility; the pointer goes back."),
+        ("AXPress",        "AXPress \"TextEdit\", \"role=button&title=Save\"", "Press that element through Accessibility (no pointer); else a click at its own frame centre, else its words on screen. Returns the route or 0 (v51)."),
+        ("AXSetValue",     "AXSetValue \"Calculator\", \"#field\", \"42\"", "Set the element's value (or another attribute) through Accessibility. Returns 1 or 0 (v51)."),
+        ("AXGetValue",     "AXGetValue(\"TextEdit\", \"role=textarea\")", "The element's value (or another attribute) as text (v51)."),
+        ("AXMenu",         "AXMenu \"TextEdit\", \"Format > Font > Bold\"", "Press a menu item (menu bar, then the app's status items) by its path. Returns 1 or 0 (v51)."),
+        ("AXType",         "AXType \"TextEdit\", \"hello\" [, \"query\"]", "Put the text into the focused (or given) field through Accessibility; keys only as the last way. Returns the route or 0 (v51)."),
+        ("AXWait",         "AXWait \"TextEdit\", \"title=Save\", 10 [, \"disappears\"]", "Wait until the element appears (disappears, is enabled). Returns 1 or 0 (v51)."),
         ("WinExist",       "WinExist(\"Google Chrome\")",               "1 when an app or window with that name is open."),
         ("WinActive",      "WinActive(\"iTerm\")",                      "1 when that app is the one in front (v17)."),
         ("MenuSelect",     "MenuSelect \"DaVinci Resolve\", , \"Fairlight\", \"Presets Library\"", "Press a menu item of that app by its names (… or ... both match)."),
@@ -1708,6 +1714,67 @@ enum Script {
                 try I.host.click("left", Double(p.x), Double(p.y), 1, [])
                 try I.host.mouseMove(Double(old.0), Double(old.1))
                 return .num(1)
+            }
+            // v51 (13.12.2026): accessibility first (AXApi.swift, docs/AX_API.md). The element is a query: a plain label,
+            // "role=button&title=Save&index=2", "#identifier" or "ref:w0/3/1". AX first; AXPress falls back to a click at the
+            // element's own frame centre, then to its words read on screen (the run already holds the input lock).
+            func axClick(_ I: Interp) -> AXApi.Clicker {
+                return { p, right in
+                    let old = I.host.mousePos()
+                    try I.host.click(right ? "right" : "left", Double(p.x), Double(p.y), 1, [])
+                    try I.host.mouseMove(Double(old.0), Double(old.1))
+                }
+            }
+            // AXPress "App", "query" [, "AXShowMenu"] -> the route used ("ax", "ax-frame-click", "ocr"), or 0
+            H["axpress"] = { I, v, _ in
+                try I.host.sleep(0)
+                var extra: [String: Any] = [:]
+                if let x = a(v, 2) { extra["action"] = toStr(x) }
+                let r = AXApi.script("act", toStr(a(v, 0)), toStr(a(v, 1)), extra, clicker: axClick(I))
+                return (r["ok"] as? Bool ?? false) ? .str(r["route"] as? String ?? "ax") : .num(0)
+            }
+            // AXSetValue "App", "query", value [, "AXAttribute"] -> 1 or 0
+            H["axsetvalue"] = { I, v, _ in
+                try I.host.sleep(0)
+                var extra: [String: Any] = ["value": toStr(a(v, 2))]
+                if let x = a(v, 3) { extra["attribute"] = toStr(x) }
+                let r = AXApi.script("set", toStr(a(v, 0)), toStr(a(v, 1)), extra, clicker: axClick(I))
+                return .num((r["ok"] as? Bool ?? false) ? 1 : 0)
+            }
+            // AXGetValue("App", "query" [, "AXAttribute"]) -> the value as text ("" when not found)
+            H["axgetvalue"] = { I, v, _ in
+                try I.host.sleep(0)
+                let r = AXApi.script("attr", toStr(a(v, 0)), toStr(a(v, 1)), ["name": a(v, 2).map { toStr($0) } ?? "AXValue"], clicker: axClick(I))
+                guard r["ok"] as? Bool ?? false, let val = r["value"] else { return .str("") }
+                if let s = val as? String { return .str(s) }
+                if let n = val as? NSNumber { return .str(n.stringValue) }
+                return .str(val is NSNull ? "" : String(describing: val))
+            }
+            // AXMenu "App", "File > Export > PNG" -> 1 or 0 (menu bar first, then the app's status items)
+            H["axmenu"] = { I, v, _ in
+                try I.host.sleep(0)
+                let r = AXApi.script("menu", toStr(a(v, 0)), "", ["path": toStr(a(v, 1))], clicker: axClick(I))
+                return .num((r["ok"] as? Bool ?? false) ? 1 : 0)
+            }
+            // AXType "App", "text" [, "query"] -> the route ("ax-selected-text", "ax-value", "keys"), or 0. Without a query: the
+            // app's focused field. Password fields are refused.
+            H["axtype"] = { I, v, _ in
+                try I.host.sleep(0)
+                let r = AXApi.script("type", toStr(a(v, 0)), a(v, 2).map { toStr($0) } ?? "", ["text": toStr(a(v, 1))], clicker: axClick(I))
+                return (r["ok"] as? Bool ?? false) ? .str(r["route"] as? String ?? "ax") : .num(0)
+            }
+            // AXWait "App", "query", seconds [, "appears" | "disappears" | "enabled"] -> 1 or 0
+            H["axwait"] = { I, v, line in
+                let secs = a(v, 2) == nil ? 10 : try toNum(a(v, 2), line, "AXWait seconds")
+                var j = AXApi.parseQuery(toStr(a(v, 1)))
+                j["app"] = toStr(a(v, 0)); j["until"] = a(v, 3).map { toStr($0) } ?? "appears"
+                let end = I.host.now() + secs
+                while true {
+                    j["timeout"] = 0
+                    if AXApi.wait(j)["ok"] as? Bool ?? false { return .num(1) }
+                    if I.host.now() >= end { return .num(0) }
+                    try I.host.sleep(0.25)
+                }
             }
             H["winactivate"] = { I, v, _ in .num(I.host.activate(toStr(a(v, 0))) ? 1 : 0) }
             H["menuselect"] = { I, v, line in

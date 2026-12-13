@@ -438,7 +438,7 @@ final class Engine: ObservableObject {
         releaseRunLock()
     }
     static func usesInput(_ text: String) -> Bool {
-        let commands = #"(Click|MouseClick|MouseMove|MouseClickDrag|Send|SendInput|SendEvent|SendPlay|SendText|AXClick|WinActivate|WinWaitActive|MenuSelect|WinMove|WinSnap|WinMinimize|WinMaximize|WinRestore|WinMoveTop|WinMoveBottom|ClickImage|WaitImage|ClickText|WaitText|KeyWait|BlockInput)"#
+        let commands = #"(Click|MouseClick|MouseMove|MouseClickDrag|Send|SendInput|SendEvent|SendPlay|SendText|AXClick|AXPress|AXType|AXMenu|WinActivate|WinWaitActive|MenuSelect|WinMove|WinSnap|WinMinimize|WinMaximize|WinRestore|WinMoveTop|WinMoveBottom|ClickImage|WaitImage|ClickText|WaitText|KeyWait|BlockInput)"#
         return text.range(of: "(?im)^\\s*(?:" + commands + ")\\b", options: .regularExpression) != nil
     }
 
@@ -477,7 +477,8 @@ final class Engine: ObservableObject {
             let hard: Int
             if let m = Engine.maxHold(t) { hard = m }
             else { hard = max(Int(InputLock.RUN_DEFAULT_MAX), est.secs.map { est.explicit ? $0 + 30 : $0 * 2 + 30 } ?? 0) }
-            if usesInput, let why = InputLock.shared.runBegin(name: name, by: by, seconds: est.secs, hard: min(Int(InputLock.CEILING), hard)) {
+            if usesInput, let why = InputLock.shared.runBegin(name: name, by: by, seconds: est.secs, hard: min(Int(InputLock.CEILING), hard),
+                                                                       dim: t.range(of: #"(?m)^\s*;\s*no-dim\b"#, options: .regularExpression) == nil) {
                 if let id { activeRuns.removeAll { $0.id == id } }
                 say(why, GREYC, 4); done?(false, why, nil); return nil
             }
@@ -509,6 +510,7 @@ final class Engine: ObservableObject {
             tint("green")
             let speed = runner.speed
             Thread.detachNewThread {
+                if usesInput { Spotlight.shared.waitReady() }       // v51: dark first, 2 s for Marko to notice, then the first step
                 let r = Script.run(prog, host: runner, speed: speed)
                 DispatchQueue.main.async {
                     guard let job = self.runJobs.removeValue(forKey: id) else { return }
@@ -1050,6 +1052,7 @@ final class MacHost: ScriptHost {
         let p = (x != nil && y != nil) ? CGPoint(x: x!, y: y!) : pos()
         // the rhythm setting: every click at least this long after the last one
         if clickDelay > 0 { let since = now() - lastClickAt; if since < clickDelay { try wait(clickDelay - since) } }
+        Spotlight.shared.focusPoint(p)        // v51: the spotlight's hole goes to what is clicked first
         move(p); try wait(0.01, pausable: false)
         let n = max(1, times)
         for i in 1...n {
