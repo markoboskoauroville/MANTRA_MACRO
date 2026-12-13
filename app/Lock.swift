@@ -620,6 +620,7 @@ final class InputLock {
         if dimThis && who == "CLAUDE" && pausedAt == nil {
             Spotlight.shared.begin(text)
             if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) }
+            lastActivity = Spotlight.shared.readyAt        // the 2 s notice is not the holder's idle time (the lease's 4 s start after it)
         }
         try? (owner.isEmpty ? text : owner + ": " + text).write(toFile: markerPath, atomically: true, encoding: .utf8)   // v34: startupCheck
         visCheckAt = Date().addingTimeInterval(0.4)

@@ -252,6 +252,10 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
             settle = (r.get('settle_ms') or 0) / 1000.0
             if settle > 0:
                 time.sleep(min(settle, 3.0))      # dark first, 2 s for him to notice, then the first action
+                try:
+                    _call('POST', '/ping', {'owner': o})      # the lease's idle time starts now, not at the dark
+                except Exception:
+                    pass
             if not r.get('nested'):
                 _say('held by %s: %s' % (o, what), quiet)
             if r.get('refront'):
