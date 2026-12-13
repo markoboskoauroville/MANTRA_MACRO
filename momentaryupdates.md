@@ -5,6 +5,9 @@
 
 **Status:** in progress 13.12.2026.
 
+Addition, the same day:
+> "Another request is you are taking over the screen, the computer, to do the testing. Great. Spot spotting highlighting. Where are you? What are you doing? Great. But I need to have a countdown upper lower right corner time, how much you are in the testing. This is time going forward and then backwards going time, estimated time to finish."
+
 ## 13.12.2026: accessibility first, any app by API
 > "Please update, upgrade my macro recorder to use accessibility as much as possible. Instead of clicking on the windows and doing it in a primitive way, it uses accessibility to do its tasks. Especially through API calls, you should be able to control any app through macro recorder accessibility feature."
 
