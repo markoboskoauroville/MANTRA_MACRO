@@ -635,6 +635,8 @@ enum AXApi {
     static func set(_ a: NSRunningApplication, _ ae: AXUIElement, _ j: [String: Any]) -> [String: Any] {
         let name = normAttr(j["attribute"] as? String ?? "AXValue")
         guard let raw = j["value"] else { return ["ok": false, "error": "set needs a value"] }
+        // the value to set is not a filter: the element is found by the other fields ("match_value" filters by value)
+        var j = j; j["value"] = j["match_value"]
         let q0 = queryOf(j)
         // no element named: the app itself (AXManualAccessibility, AXEnhancedUserInterface, AXFrontmost)
         let t = (q0["ref"] == nil && !hasQuery(q0) && !(q0["focused"] as? Bool ?? false)) ? (el: Optional(ae), ref: "app", error: "") : target(j, ae)

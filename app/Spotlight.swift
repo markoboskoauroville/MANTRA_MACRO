@@ -88,6 +88,7 @@ extension SpotView {
 
 final class Spotlight {
     static let shared = Spotlight()
+    static var capturable = ProcessInfo.processInfo.environment["MACRO_SPOT_CAPTURE"] == "1"
     static let FADE: TimeInterval = 0.4, NOTICE: TimeInterval = 2.0, MOVE: TimeInterval = 0.25, DIM: CGFloat = 0.78
     private var panels: [(panel: NSPanel, view: SpotView, frame: NSRect)] = []
     private(set) var active = false
@@ -211,7 +212,7 @@ final class Spotlight {
             InputLock.overlay(p)
             p.level = NSWindow.Level(rawValue: InputLock.LEVEL.rawValue - 1)      // under the lock bar and its button
             p.ignoresMouseEvents = true
-            p.sharingType = ProcessInfo.processInfo.environment["MACRO_SPOT_CAPTURE"] == "1" ? .readOnly : .none
+            p.sharingType = Spotlight.capturable ? .readOnly : .none
             p.alphaValue = 0
             let v = SpotView(frame: NSRect(origin: .zero, size: s.frame.size))
             v.caption = caption; v.showCaption = s == (NSScreen.main ?? NSScreen.screens[0])
@@ -292,6 +293,11 @@ final class Spotlight {
 
     func api(_ method: String, _ j: [String: Any]) -> ([String: Any], Int) {
         if method == "GET" { return (DispatchQueue.main.sync { status() }, 200) }
+        // {"capture": true|false}: the dark panels seen by screen captures or not (tests and screenshots of the spotlight itself)
+        if let cap = j["capture"] as? Bool {
+            DispatchQueue.main.sync { Spotlight.capturable = cap; self.panels.forEach { $0.panel.sharingType = cap ? .readOnly : .none } }
+            if j.count == 1 { return (["ok": true, "capture": cap], 200) }
+        }
         if j["off"] as? Bool ?? false {
             DispatchQueue.main.sync { if self.standalone || InputLock.shared.state != .on { self.end() } }
             return (["ok": true, "active": false], 200)

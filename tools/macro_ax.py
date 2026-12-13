@@ -53,14 +53,14 @@ class NotRunning(Exception):
     pass
 
 
-def call(verb, timeout=30, **body):
+def call(verb, _http=30, **body):
     """POST /ax/<verb> with the body; returns the answer dict (ok false on errors, never raises for HTTP codes)."""
     body = {k: v for k, v in body.items() if v is not None}
     data = json.dumps(body).encode()
     path = '/spotlight' if verb == 'spotlight' else '/ax/' + verb
     req = urllib.request.Request(URL + path, data=data, method='POST', headers={'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=_http) as r:
             out = json.loads(r.read() or b'{}')
             out.setdefault('_status', r.status)
             return out
@@ -75,13 +75,31 @@ def call(verb, timeout=30, **body):
         raise NotRunning('Macro Recorder (Mantra) is not answering on %s (%s); v51 or later is needed for /ax' % (URL, e))
 
 
-def _guarded(what, fn, restore=True):
-    """run fn() under the one guard (the spotlight, the Dispatcher keyboard lease); AX_GUARD=0 runs it bare"""
+def _guarded(what, fn, restore=True, spot=None):
+    """run fn() under the one guard (the spotlight, the Dispatcher keyboard lease); AX_GUARD=0 runs it bare.
+    spot: where the spotlight's hole sits during the 2 s notice ("App|query", "App|window=..."), before the action moves it."""
     if os.environ.get('AX_GUARD', '1') == '0' or os.environ.get('GUARD') == '0':
         return fn()
     import guard
-    with guard.held(what, seconds=int(os.environ.get('GUARD_ESTIMATE') or 30), restore=restore):
-        return fn()
+    old = os.environ.get('GUARD_SPOTLIGHT')
+    if spot and not old:
+        os.environ['GUARD_SPOTLIGHT'] = spot
+    try:
+        with guard.held(what, seconds=int(os.environ.get('GUARD_ESTIMATE') or 30), restore=restore):
+            return fn()
+    finally:
+        if spot and not old:
+            os.environ.pop('GUARD_SPOTLIGHT', None)
+
+
+def _spot(app, query=None, ref=None, window=None):
+    if ref:
+        return '%s|ref:%s' % (app, ref)
+    if query:
+        return '%s|%s' % (app, query)
+    if window is not None:
+        return '%s|window=%s' % (app, window)
+    return app
 
 
 def _q(query=None, **kw):
@@ -102,7 +120,7 @@ def windows(app):
 
 
 def tree(app, query=None, **kw):
-    return call('tree', timeout=70, app=app, **_q(query, **kw))
+    return call('tree', _http=70, app=app, **_q(query, **kw))
 
 
 def find(app, query=None, **kw):
@@ -122,11 +140,11 @@ def at(x, y):
 
 
 def wait(app, query=None, until='appears', timeout=10, **kw):
-    return call('wait', timeout=float(timeout) + 15, app=app, until=until, **_q(query, timeout=timeout, **kw))
+    return call('wait', _http=float(timeout) + 15, app=app, until=until, **_q(query, timeout=timeout, **kw))
 
 
 def observe(app, query=None, seconds=5, notifications=None, first=False, **kw):
-    return call('observe', timeout=float(seconds) + 15, app=app, seconds=seconds, notifications=notifications, first=first, **_q(query, **kw))
+    return call('observe', _http=float(seconds) + 15, app=app, seconds=seconds, notifications=notifications, first=first, **_q(query, **kw))
 
 
 # MARK: actions: AX first; a fallback only after the AX answer says needs_input, and then under the guard
@@ -139,7 +157,9 @@ def act(app, action='AXPress', query=None, fallback='ocr', **kw):
         return r
     if r.get('next') == 'ocr' and fallback != 'ocr':
         return r
-    return _guarded('AX %s in %s (fallback)' % (action, app), lambda: call('act', fallback=fallback, **body))
+    ref = (r.get('element') or {}).get('ref')
+    return _guarded('AX %s in %s (fallback)' % (action, app), lambda: call('act', fallback=fallback, **body),
+                    spot=_spot(app, ref=ref) if ref else None)
 
 
 def click(app, query=None, fallback='ocr', **kw):
@@ -149,13 +169,13 @@ def click(app, query=None, fallback='ocr', **kw):
 def set_value(app, value, query=None, attribute='AXValue', **kw):
     body = _q(query, app=app, value=value, attribute=attribute, **kw)
     if attribute in FOCUS_ATTRS:
-        return _guarded('AX set %s in %s' % (attribute, app), lambda: call('set', **body), restore=False)
+        return _guarded('AX set %s in %s' % (attribute, app), lambda: call('set', **body), restore=False, spot=_spot(app, query))
     return call('set', **body)
 
 
 def focus(app, query=None, **kw):
     body = _q(query, app=app, **kw)
-    return _guarded('AX focus in %s' % app, lambda: call('focus', **body), restore=False)
+    return _guarded('AX focus in %s' % app, lambda: call('focus', **body), restore=False, spot=_spot(app, query))
 
 
 def type_text(app, text, query=None, mode='insert', keys=True, **kw):
@@ -163,7 +183,8 @@ def type_text(app, text, query=None, mode='insert', keys=True, **kw):
     r = call('type', fallback='none', **body)
     if r.get('ok') or not r.get('needs_input') or not keys:
         return r
-    return _guarded('AX type into %s (keys)' % app, lambda: call('type', fallback='keys', **body))
+    ref = (r.get('element') or {}).get('ref')
+    return _guarded('AX type into %s (keys)' % app, lambda: call('type', fallback='keys', **body), spot=_spot(app, query, ref))
 
 
 def menu(app, path=None, extras=None, list=False):
@@ -175,7 +196,8 @@ def menu(app, path=None, extras=None, list=False):
 def window(app, op, window=None, **xywh):
     body = dict(app=app, op=op, window=window, **xywh)
     if op in FOCUS_OPS:
-        return _guarded('window %s: %s' % (op, app), lambda: call('window', **body), restore=op not in ('focus', 'activate'))
+        return _guarded('window %s: %s' % (op, app), lambda: call('window', **body), restore=op not in ('focus', 'activate'),
+                        spot=_spot(app, window=window if window is not None else 0))
     return call('window', **body)
 
 
