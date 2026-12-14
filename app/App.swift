@@ -94,10 +94,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     // v7 (31.10.2026, released on its own, no longer opened from the star): an icon in the menu bar, red while it
     // records and green while it plays, with the window, record, play and quit
+    var iconColour: NSColor = COPPERC
+    static func coloredIcon(_ c: NSColor) -> NSImage? {
+        guard let base = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder"),
+              let img = base.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
+        img.isTemplate = false
+        return img
+    }
     func menuBarIcon() {
         let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         si.length = NSStatusItem.variableLength
-        si.button?.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder")
+        si.button?.image = Self.coloredIcon(COPPERC)
         si.button?.imagePosition = .imageLeading
         si.button?.title = ""                    // v52: icon only, no pipes
         let m = NSMenu()
@@ -129,7 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let s = self, let b = s.statusItem?.button else { return }
             let paused = PauseGate.shared.paused
             let tint: NSColor? = paused ? ORANGEC : s.e.recording ? .systemRed : (s.e.playing ? .systemGreen : COPPERC)   // v52: idle icon in copper #e8a07a
-            if b.contentTintColor != tint { b.contentTintColor = tint }
+            // v52: a coloured (non-template) icon: copper when idle, red/green/orange for the other states
+            let ic = tint ?? COPPERC
+            if s.iconColour != ic { s.iconColour = ic; b.image = Self.coloredIcon(ic) }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"
             if s.pauseItem?.title != title { s.pauseItem?.title = title }
             let dt = Dashboard.shared.menuTitle()
