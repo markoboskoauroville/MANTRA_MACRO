@@ -36,7 +36,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 51
+let VERSION = 52
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let s = self, let b = s.statusItem?.button else { return }
             let paused = PauseGate.shared.paused
-            let tint: NSColor? = paused ? ORANGEC : s.e.recording ? .systemRed : (s.e.playing ? .systemGreen : nil)
+            let tint: NSColor? = paused ? ORANGEC : s.e.recording ? .systemRed : (s.e.playing ? .systemGreen : COPPERC)   // v52: idle icon in copper #e8a07a
             if b.contentTintColor != tint { b.contentTintColor = tint }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"
             if s.pauseItem?.title != title { s.pauseItem?.title = title }

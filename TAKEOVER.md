@@ -282,3 +282,6 @@ Next (v50 or later): the drawing moves into the app (the guard's overlay module)
 
 ## v50 (11.12.2026)
 Marko: "the shortcut Ctrl+Alt+Cmd+F1 does not darken the screen of BenQ ... It darkens a little bit but not completely." The night chord set only the BenQ's DDC luminance to 0, and its lowest backlight is still bright. Now it also saves each external monitor's DDC contrast, sets it to 0 and gives it back (night.json gains extContrast). Tested with `macro fn night`: BenQ read back luminance 0 / contrast 0, then 100 / 50. Screen Brightness Darkening the Screen (DARKEN_THE_SCREENS) still registers the same key; Macro Recorder takes it first (its log ends 2.12.2026).
+
+## 14.12.2026: v52, copper menu-bar icon
+Marko: "make macro recording icon on the menu bar also in the color of copper." Idle icon tinted COPPERC #e8a07a (Pause.swift), via the existing contentTintColor timer in App.swift; red/green/orange states unchanged. Install as for v51 (`gh release download v52`).
