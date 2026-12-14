@@ -96,8 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // records and green while it plays, with the window, record, play and quit
     var iconColour: NSColor = COPPERC
     static func coloredIcon(_ c: NSColor) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder"),
-              let img = base.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
+        let base = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder")
+        guard let img = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
         img.isTemplate = false
         return img
     }
