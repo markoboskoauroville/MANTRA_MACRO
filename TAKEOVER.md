@@ -285,3 +285,4 @@ Marko: "the shortcut Ctrl+Alt+Cmd+F1 does not darken the screen of BenQ ... It d
 
 ## 14.12.2026: v52, copper menu-bar icon
 Marko: "make macro recording icon on the menu bar also in the color of copper." Idle icon tinted COPPERC #e8a07a (Pause.swift), via the existing contentTintColor timer in App.swift; red/green/orange states unchanged. Install as for v51 (`gh release download v52`).
+v52 also: no pipes on the Macro Recorder menu-bar item (Marko 14.12.2026: remove the pipes between AAM and Macro Recorder icons).

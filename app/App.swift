@@ -97,9 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func menuBarIcon() {
         let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         si.length = NSStatusItem.variableLength
-        si.button?.image = HoverCard.pipedIcon(NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder"))
+        si.button?.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder")
         si.button?.imagePosition = .imageLeading
-        si.button?.attributedTitle = HoverCard.rightPipe()
+        si.button?.title = ""                    // v52: icon only, no pipes
         let m = NSMenu()
         m.addItem(withTitle: "Open Macro Recorder", action: #selector(openFromMenu), keyEquivalent: "").target = self
         // v41: the Dashboard: everything that is armed or running, with PLAY PAUSE STOP; the title says how many are active
