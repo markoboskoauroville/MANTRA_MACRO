@@ -14,6 +14,7 @@ import AppKit
 
 let PAUSE_FILE = DIR + "/paused"
 let ORANGEC = NSColor(srgbRed: 0xE8 / 255, green: 0xA3 / 255, blue: 0x3D / 255, alpha: 1)
+let COPPERC = NSColor(srgbRed: 0xE8 / 255, green: 0xA0 / 255, blue: 0x7A / 255, alpha: 1)   // v52: the house copper #e8a07a
 
 final class PauseGate {
     static let shared = PauseGate()
