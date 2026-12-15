@@ -18,6 +18,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Blob tests (v32)
         run: sh tests/run_blob_tests.sh
+      - name: Tap tests (kit tap-guard, v53)
+        run: |
+          mkdir -p build
+          swiftc -O -swift-version 5 -parse-as-library app/TapGuard.swift tests/TapGuardTests.swift -o build/tap_tests
+          build/tap_tests
       - name: Build
         run: SIGN=- NO_INSTALL=1 ./build.sh
       - name: Pack

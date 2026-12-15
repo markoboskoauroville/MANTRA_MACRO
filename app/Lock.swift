@@ -105,7 +105,7 @@ final class InputLock {
     static let ORANGE = NSColor(srgbRed: 0xE8 / 255, green: 0xA3 / 255, blue: 0x3D / 255, alpha: 1)
     static let BARBG = NSColor(srgbRed: 0x10 / 255, green: 0x11 / 255, blue: 0x14 / 255, alpha: 0xF2 / 255)
 
-    private(set) var state: LockState = .off
+    private(set) var state: LockState = .off { didSet { publish() } }
     private(set) var problem: String?                // why it could not lock (Accessibility missing)
     private(set) var overrides = 0                   // how many times Marko took over: a run compares it before and after
     private var lastText = "", label = "", who = "CLAUDE"
@@ -113,14 +113,22 @@ final class InputLock {
     private var lastSeconds = 0
     private var manualHold = false                   // `macro lock` / BlockInput On: stays until unlock
     private var runDepth = 0                         // scripts running now
-    private var tap: CFMachPort?
-    private var tapSource: CFRunLoopSource?
+    // v53 (15.12.2026): the tap has its own thread (TapGuard.swift), so his hands never wait for this app's main thread. The
+    // callback reads only `view`, kept in step by the didSets of what it needs.
+    private struct View { var on = false, emergency = false, paused = false, passKeys = false
+                          var suspendedUntil = Date.distantPast, bars: [CGRect] = [], stopCode: Int?, marked = 0.0 }
+    private var view = View()
+    private let viewLock = NSLock()
+    private lazy var tap = TapGuard("macro guard", types: [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown,
+                                                           .rightMouseUp, .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+                                                           .scrollWheel, .keyDown, .keyUp, .flagsChanged],
+                                    log: { NSLog("[guard] %@", $0) }) { [weak self] type, e in self?.filter(type, e) ?? false }
     private var bars: [(panel: NSPanel, text: CapText)] = []
-    private var barRects: [CGRect] = []              // CG coordinates (top left origin), clicks inside pass to the bar
+    private var barRects: [CGRect] = [] { didSet { publish() } }              // CG coordinates (top left origin), clicks inside pass to the bar
     private var blob: NSPanel?
     private var ticker: Timer?
     private var escSince: Date?
-    private var suspendedUntil = Date.distantPast    // /through
+    private var suspendedUntil = Date.distantPast { didSet { publish() } }    // /through
     private var macroPos: CGPoint?                   // where the macro's pointer is, while the lock is on
     // v27 (14.11.2026) the guard API: one holder at a time, nested calls of the same holder, a short linger between steps
     private(set) var owner = ""                      // who holds a manual lock ("" = an old `macro lock` without owner)
@@ -131,13 +139,14 @@ final class InputLock {
     // v28 (15.11.2026, Talk Mode's SPACE MODE): a holder may own the keyboard itself (keys pass, nothing recorded), show its
     // own full sentence on the bar, end without the GIVE THE MAC BACK blob, hold Escape longer, and keep the lock alive only
     // while it beats (POST /beat): no beat for `beat` seconds = the holder hangs, the lock lifts (the watchdog).
-    private var passKeys = false, plainBar = false, noBlob = false
+    private var passKeys = false { didSet { publish() } }
+    private var plainBar = false, noBlob = false
     private var escHold: TimeInterval = 0            // v46: 0 = Escape held does nothing (default)
     private var beatEvery: TimeInterval = 0
     private var lastBeat = Date()
     private(set) var ended = ""                      // how the last lock ended: unlock, takeover, escape, heartbeat, holder-gone, time
     // v29 (16.11.2026) PAUSE: while paused the lock stays on (its owner, its bar) but lets Marko's hands through
-    private var pausedAt: Date?
+    private var pausedAt: Date? { didSet { publish() } }
     private var macroApp: NSRunningApplication?      // the app the macro had in front when it paused: front again on resume
     var isPaused: Bool { pausedAt != nil }
     /// v46: escHold 0 = Escape does nothing (the default: Marko, 5.12.2026, "without me ever stopping it"); only a holder that
@@ -171,8 +180,11 @@ final class InputLock {
     private var extended = false
     private var ownerPids: [pid_t] = []              // every process that asked for this lease; all gone = lifted
     private var queue: [(owner: String, pid: pid_t, at: Date)] = []      // holders waiting, first come first served
-    private let tapGuard = NSLock()                  // the tap is switched off from the server thread by /release-all
-    private var emergency = false                    // set by /release-all and ⌃⌥⌘Esc: the tick never re-enables the tap
+    /// set by /release-all (the server's thread) and ⌃⌥⌘Esc (the tap's): everything passes at once
+    private var emergency: Bool {
+        get { viewLock.lock(); defer { viewLock.unlock() }; return view.emergency }
+        set { viewLock.lock(); view.emergency = newValue; viewLock.unlock() }
+    }
     private var visCheckAt = Date.distantPast
     private(set) var barProblem = ""                 // why a bar was not on screen the last time it was checked
     private let markerPath = NSHomeDirectory() + "/.mantra_macro/lock_held"
@@ -304,14 +316,14 @@ final class InputLock {
     /// Called by the server thread before it asks the main thread for anything: Marko's hands are free at once, even when
     /// the main thread hangs.
     func emergencyTapOff() {
-        tapGuard.lock(); defer { tapGuard.unlock() }
         emergency = true
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+        tap.enable(false)
     }
 
     /// v34, at start: a lock cannot survive the app, but a marker left behind means the app ended while it was held:
     /// written down, and the mouse is surely tied to the cursor again.
     func startupCheck() {
+        _ = tap                                  // made here, before another thread can ask for it
         CGAssociateMouseAndMouseCursorPosition(1)
         if FileManager.default.fileExists(atPath: markerPath) {
             let was = (try? String(contentsOfFile: markerPath, encoding: .utf8)) ?? ""
@@ -680,9 +692,6 @@ final class InputLock {
             NSLog("[guard] %@ stopped beating: lifting", owner); ended = "heartbeat"; off()
             NSLog("[guard] lifted, no notice (v48)"); return
         }
-        tapGuard.lock()
-        if !emergency, let t = tap, !CGEvent.tapIsEnabled(tap: t) { CGEvent.tapEnable(tap: t, enable: true) }
-        tapGuard.unlock()
         if holderGone() { NSLog("[guard] holder %@ is gone: lifting", owner); ended = "holder-gone"; off(); return }
         // v34: the lease. Idle = his again; the cap is renewed once while the holder is busy, then it ends
         if leased && manualHold && runDepth == 0 && lingerTimer == nil {
@@ -840,63 +849,52 @@ final class InputLock {
 
     // MARK: the tap: Marko's hands stop here
 
-    private func installTap() -> Bool {
-        removeTap()
-        var mask: CGEventMask = 0
-        let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
-                                    .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel,
-                                    .keyDown, .keyUp, .flagsChanged]
-        for t in types { mask |= 1 << t.rawValue }
-        let cb: CGEventTapCallBack = { _, type, e, ref in
-            let me = Unmanaged<InputLock>.fromOpaque(ref!).takeUnretainedValue()
-            return me.filter(type, e)
-        }
-        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                        eventsOfInterest: mask, callback: cb, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
-        tapSource = CFMachPortCreateRunLoopSource(nil, t, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
-        CGEvent.tapEnable(tap: t, enable: true)
-        tapGuard.lock(); tap = t; tapGuard.unlock()
-        return true
-    }
-    private func removeTap() {
-        tapGuard.lock()
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: false); CFMachPortInvalidate(t) }
-        tap = nil
-        tapGuard.unlock()
-        if let s = tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
-        tapSource = nil
+    private func installTap() -> Bool { tap.stop(); return tap.start() }
+    private func removeTap() { tap.stop() }
+
+    /// main thread: what the tap decides from
+    private func publish() {
+        let stop = Engine.shared.settings.keys["stop"].flatMap { KeyMap.codes[$0.key] }
+        viewLock.lock()
+        view.on = state == .on; view.paused = pausedAt != nil; view.passKeys = passKeys
+        view.suspendedUntil = suspendedUntil; view.bars = barRects; view.stopCode = stop
+        viewLock.unlock()
     }
 
-    /// nil swallows the event. Called on the main thread by the tap.
-    fileprivate func filter(_ type: CGEventType, _ e: CGEvent) -> Unmanaged<CGEvent>? {
-        let pass = Unmanaged.passUnretained(e)
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if !emergency, let t = tap { CGEvent.tapEnable(tap: t, enable: true) }      // macOS switched it off: on again
-            return pass
-        }
-        guard state == .on, !emergency else { return pass }
+    /// true swallows the event. On the tap's own thread: only `view` and the key book are touched here.
+    private func filter(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        viewLock.lock(); let v = view; viewLock.unlock()
+        guard v.on, !v.emergency else { return false }
+        let marked = e.getIntegerValueField(.eventSourceUserData) == MACRO_MARK
         // v34: ⌃⌥⌘Esc lets go of everything at once (no TAKE OVER blob, nothing waits): the emergency way out
-        if type == .keyDown && e.getIntegerValueField(.keyboardEventKeycode) == 53 &&
-            e.flags.isSuperset(of: [.maskControl, .maskAlternate, .maskCommand]) && e.getIntegerValueField(.eventSourceUserData) != MACRO_MARK {
+        if type == .keyDown && !marked && e.getIntegerValueField(.keyboardEventKeycode) == 53 &&
+            e.flags.isSuperset(of: [.maskControl, .maskAlternate, .maskCommand]) {
+            emergency = true                             // his at once, even when the main thread is busy
             DispatchQueue.main.async { InputLock.shared.releaseAll("chord") }
-            return nil
+            return true
         }
-        guard pausedAt == nil, Date() >= suspendedUntil else { return pass }     // v29: paused = his hands pass
-        if e.getIntegerValueField(.eventSourceUserData) == MACRO_MARK { lastActivity = Date(); return pass }       // the macro's own hands (v34: they renew the lease)
+        guard !v.paused, Date() >= v.suspendedUntil else { return false }     // v29: paused = his hands pass
+        if marked {                                      // the macro's own hands (v34: they renew the lease)
+            let now = TapGuard.clock()
+            if now - v.marked > 0.2 {
+                viewLock.lock(); view.marked = now; viewLock.unlock()
+                DispatchQueue.main.async { if self.state == .on { self.lastActivity = Date() } }
+            }
+            return false
+        }
         switch type {
         case .keyDown, .keyUp, .flagsChanged:
-            if passKeys { return pass }                  // v28: the holder owns the keyboard (Talk Mode's Space Mode tap)
+            if v.passKeys { return false }               // v28: the holder owns the keyboard (Talk Mode's Space Mode tap)
             // the stop key of the macro recorder (⌃⌥⌘. by default) always works
-            if let b = Engine.shared.settings.keys["stop"], KeyMap.codes[b.key] == Int(e.getIntegerValueField(.keyboardEventKeycode)) { return pass }
+            if let c = v.stopCode, c == Int(e.getIntegerValueField(.keyboardEventKeycode)) { return false }
             if type == .keyDown { GuardBook.shared.noteKey(e) }         // v27: kept, replayed where he was when it lifts
-            return nil
+            return true
         default:
             // clicks and moves inside the bar pass, so TAKE OVER can be pressed; everything else is swallowed
             let p = e.location
-            if barRects.contains(where: { $0.contains(p) }) { return pass }
+            if v.bars.contains(where: { $0.contains(p) }) { return false }
             if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown { GuardBook.shared.noteClick(p, type) }
-            return nil
+            return true
         }
     }
 

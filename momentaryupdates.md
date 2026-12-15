@@ -1,5 +1,10 @@
 # Macro Recorder: momentary updates
 
+## 15.12.2026: nothing of ours may hold his keys and clicks (v53)
+> "Any other suspects which can cause this kind of delays and problems you simply need to check the code and fix the bugs with your worker."
+
+**Status:** v53: the three filter taps (armed keys, the guard, CAPTURE) on their own threads, kit tap-guard.
+
 ## 13.12.2026: the spotlight while anything is tested
 > "While you are testing anything, you need to darken the screen and highlight only what you are testing. So everything is dark and I can see it's like a spotlight. Aha, you are here, you are testing this. When everything becomes dark, I keep my hands off. There is no more taking over like before. We are doing this now gentle and in an un-forceful way and in an un-shocking way. First you darken the screen, then you wait for two seconds so I can notice it, and then you start action. So first, before you do anything, you are taking over my computer to do testing. We are going into a kind of darkness, and then you highlight things you need to work on."
 

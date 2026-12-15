@@ -1,5 +1,18 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+## v53 (15.12.2026): the event taps off the main thread
+Every filter tap makes every key and click of the Mac wait for its callback; until v52 the callbacks ran on the main run loop, behind
+windows, HTTP answers (`DispatchQueue.main.sync` in LockServer) and AX work. `app/TapGuard.swift` (kit MANTRA_MANIFEST kits/tap-guard,
+rules modules/input-taps.md) gives each its own thread, times its own callback and steps aside when it is slow.
+- `macro keys` (FunctionKeys.swift, KeyRemap): decides from `plan`, made by `publish()` on the main thread when the armed keys, the
+  learning or a Dashboard PAUSE change. KeyMap (keyboard layout, TIS) may only be asked on the main thread: names go into the plan.
+- `macro guard` (Lock.swift, InputLock): decides from `view`, kept by the didSets of state, pausedAt, suspendedUntil, passKeys,
+  barRects. ⌃⌥⌘Esc frees his hands in the callback itself, before the main thread hears of it. Keys and clicks go raw into GuardBook
+  under a lock and are judged by `absorb()` on the main thread.
+- `macro capture` (InputCapture.swift): decides, sends the work to the main thread in order.
+- The recording tap (Engine.startRecording) stays listen-only on the main run loop: nothing waits for it.
+`GET /keyremap` has `tap` (events, own avg/max ms); the same figures in `~/.mantra/taps/*.json`.
+
 ## v51 (13.12.2026): accessibility first, and the spotlight with its clock
 Marko, 13.12.2026 (momentaryupdates.md, word for word): control any app through Macro Recorder's accessibility by API; and
 "first you darken the screen, then you wait for two seconds ... then you highlight things you need to work on", with a

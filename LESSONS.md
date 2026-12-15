@@ -398,3 +398,8 @@ Chrome's own full-screen Spaces (only the throwaway window).
 7. A test that darkens the screens must check that Marko is not working with his hands: the HID idle time read 0 s while
    another worker drove the Mac and while Marko activated a plugin himself. Darkness over his own work stopped the tests
    (13.12.2026): ask the master before any visible test.
+
+## 15.12.2026: taps (v53)
+- A filter tap on the main run loop makes the whole Mac wait for the app's main thread, even when the callback itself is short. Own thread, always.
+- KeyMap.codes / names come from the keyboard layout (TIS), main thread only: prepare them for the tap, never ask in it.
+- What the callback reads must be a copy kept ready (didSet -> publish); reading another object's live dictionary from the tap's thread is a crash waiting.

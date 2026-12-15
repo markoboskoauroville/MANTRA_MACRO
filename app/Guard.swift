@@ -63,6 +63,10 @@ final class GuardBook {
 
     private var keys: [Key] = []
     private var clicks: [[String: Any]] = []
+    // v53: the tap's thread writes here under the lock; the main thread takes it over in absorb()
+    private struct Raw { let code: CGKeyCode; let flags: CGEventFlags; let chars: String }
+    private let rawLock = NSLock()
+    private var rawKeys: [Raw] = [], rawClicks: [(p: CGPoint, button: String, at: Date)] = [], listening = false
     private var app: NSRunningApplication?
     private var win: AXUIElement?
     private var el: AXUIElement?
@@ -78,14 +82,15 @@ final class GuardBook {
     private var holders: [String: Ctx] = [:]     // v34: where each holder was working when its lease dropped
     private(set) var finishing = false          // restoring + replaying now: no new lock may start (the queue waits)
     private(set) var last: [String: Any] = [:]  // the report of the last lifted lock (GET /last)
-    var keyCount: Int { keys.count }
-    var clickCount: Int { clicks.count }
+    var keyCount: Int { absorb(); return keys.count }
+    var clickCount: Int { absorb(); return clicks.count }
     var frontName: String { app?.localizedName ?? "" }
 
     // MARK: the lock goes on
 
     func begin(_ what: String) {
         keys = []; clicks = []; startAt = Date(); self.what = what; active = true; switched = false
+        rawLock.lock(); rawKeys = []; rawClicks = []; listening = true; rawLock.unlock()
         let front = NSWorkspace.shared.frontmostApplication
         app = front; source = "front"
         if !placeFront, let h = HandTracker.shared.recent, h.processIdentifier != front?.processIdentifier {
@@ -112,28 +117,35 @@ final class GuardBook {
 
     // MARK: while it is on: what his hands did
 
+    /// on the tap's thread: what was pressed, nothing more
     func noteKey(_ e: CGEvent) {
-        guard active else { return }
-        let code = CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode))
-        let f = e.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn, .maskAlphaShift])
         var len = 0
         var buf = [UniChar](repeating: 0, count: 8)
         e.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &len, unicodeString: &buf)
-        let s = String(utf16CodeUnits: buf, count: len)
-        var replay = true
-        if code == 53 { replay = false }                                            // Escape: the way out, never replayed
-        if f.contains(.maskCommand) { replay = [0, 6, 7, 8, 9, 51, 117, 123, 124, 125, 126].contains(Int(code)) }   // ⌘A Z X C V ⌫ ⌦ arrows
-        if f.contains(.maskControl) && (code == 8 || code == 2) { replay = false }  // ⌃C ⌃D would interrupt or close his terminal
-        var label = GuardBook.label(code, f, s)
-        if switched { replay = false; label = "(after switch) " + label }
-        keys.append(Key(code: code, flags: f, chars: s, replay: replay, label: label))
-        if GuardBook.isSwitch(code, f) { switched = true }
+        let k = Raw(code: CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode)),
+                    flags: e.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn, .maskAlphaShift]),
+                    chars: String(utf16CodeUnits: buf, count: len))
+        rawLock.lock(); if listening { rawKeys.append(k) }; rawLock.unlock()
     }
-
     func noteClick(_ p: CGPoint, _ type: CGEventType) {
-        guard active else { return }
         let b = type == .leftMouseDown ? "left" : type == .rightMouseDown ? "right" : "other"
-        clicks.append(["x": Int(p.x), "y": Int(p.y), "button": b, "at": Date().timeIntervalSince(startAt)])
+        rawLock.lock(); if listening { rawClicks.append((p, b, Date())) }; rawLock.unlock()
+    }
+    /// main thread: what the tap wrote down, judged in order (what is replayed, what it is called)
+    private func absorb() {
+        rawLock.lock(); let ks = rawKeys, cs = rawClicks; rawKeys = []; rawClicks = []; rawLock.unlock()
+        for k in ks {
+            let code = k.code, f = k.flags, s = k.chars
+            var replay = true
+            if code == 53 { replay = false }                                            // Escape: the way out, never replayed
+            if f.contains(.maskCommand) { replay = [0, 6, 7, 8, 9, 51, 117, 123, 124, 125, 126].contains(Int(code)) }   // ⌘A Z X C V ⌫ ⌦ arrows
+            if f.contains(.maskControl) && (code == 8 || code == 2) { replay = false }  // ⌃C ⌃D would interrupt or close his terminal
+            var label = GuardBook.label(code, f, s)
+            if switched { replay = false; label = "(after switch) " + label }
+            keys.append(Key(code: code, flags: f, chars: s, replay: replay, label: label))
+            if GuardBook.isSwitch(code, f) { switched = true }
+        }
+        for c in cs { clicks.append(["x": Int(c.p.x), "y": Int(c.p.y), "button": c.button, "at": c.at.timeIntervalSince(startAt)]) }
     }
 
     /// v34: shortcuts that leave his app (switch, hide, quit, close, minimise, Spotlight, Spaces, Mission Control)
@@ -162,6 +174,8 @@ final class GuardBook {
     /// the same holder takes the lock again within two minutes).
     func finish(_ reason: String, restore: Bool, holder: String = "") {
         guard active else { return }
+        rawLock.lock(); listening = false; rawLock.unlock()
+        absorb()
         active = false
         let held = Date().timeIntervalSince(startAt)
         let ks = keys, cs = clicks, what = self.what, src = source

@@ -426,53 +426,61 @@ final class KeyRemap {
     private struct Press { let id: String; let down: Bool; let rep: Bool; let mods: [String]; let code: Int?; let sys: Int? }
 
     private(set) var entries: [Entry] = []
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
-    private var held = Set<String>()                 // downs we swallowed: their ups are swallowed too
+    // v53 (15.12.2026): the tap has its own thread (TapGuard.swift): every key of the Mac waits for a filter tap, and on the
+    // main run loop it waited for whatever this app was doing. The callback reads only `plan`, made ready on the main thread
+    // (the key names come from the keyboard layout, which only the main thread may ask).
+    private struct Armed { let index: Int; let mods: [String]; let codes: Set<Int>; let sys: Set<Int>; let paused: Bool }
+    private struct Plan { var armed: [Armed] = []; var learning = false; var names: [Int: String] = [:]; var sysNames: [Int: String] = [:]; var held = Set<String>() }
+    private var plan = Plan()
+    private let planLock = NSLock()
+    private lazy var tap = TapGuard("macro keys", types: [.keyDown, .keyUp], extra: 1 << 14, log: { NSLog("[keys] %@", $0) },
+                                    onGap: { [weak self] in self?.forgetHeld() }) { [weak self] type, e in self?.handle(type, e) ?? false }
     private(set) var problem: String?
     private(set) var replaced = 0
     private(set) var lastLine = ""
-    private(set) var reenabled = 0
     var onMacro: ((String) -> Void)?
-    private var learning: ((_ mods: [String], _ key: String?) -> Void)?
+    private var learning: ((_ mods: [String], _ key: String?) -> Void)? { didSet { publish() } }
     private var learnTimer: Timer?
 
-    var active: Bool { tap != nil }
+    var active: Bool { tap.made }
 
     /// arms exactly these keys (main thread); false when the tap could not be made (no Accessibility)
     @discardableResult func arm(_ list: [Entry]) -> Bool {
         entries = list.filter { FnRow.safeTrigger($0.mods, $0.key) }
+        publish()
         if entries.isEmpty && learning == nil { stopTap(); return true }
         return startTap()
     }
     /// made again, so it stands at the head of the chain (BetterDisplay or SoundSource may have made theirs after ours)
     func rearm() {
-        guard tap != nil else { return }
+        guard tap.made else { return }
         stopTap(); _ = startTap()
     }
     private func startTap() -> Bool {
-        if tap != nil { return true }
-        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << 14)
-        let cb: CGEventTapCallBack = { _, type, event, ref in
-            let me = Unmanaged<KeyRemap>.fromOpaque(ref!).takeUnretainedValue()
-            return me.handle(type, event)
-        }
-        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
-                                        callback: cb, userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
+        guard tap.start() else {
             problem = "macOS did not give Macro Recorder the keys (Accessibility is missing): no key is replaced"
             return false
         }
         problem = nil
-        tap = t
-        source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, t, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: t, enable: true)
         return true
     }
-    func stopTap() {
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: false); CFMachPortInvalidate(t) }
-        if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
-        tap = nil; source = nil; held.removeAll()
+    func stopTap() { tap.stop(); forgetHeld() }
+    private func forgetHeld() { planLock.lock(); plan.held.removeAll(); planLock.unlock() }
+
+    /// main thread: what the tap decides from. Called when the armed keys, the learning or a PAUSE in the Dashboard change.
+    func publish() {
+        let paused = Dashboard.shared.sessionPaused
+        let armed = entries.enumerated().map { i, en -> Armed in
+            if let f = FnRow.keyForm(en.key) {
+                return Armed(index: i, mods: en.mods, codes: Set(f.codes), sys: Set(f.sys), paused: paused.contains("hk:" + en.macro))
+            }
+            return Armed(index: i, mods: en.mods, codes: Set([KeyMap.codes[en.key]].compactMap { $0 }), sys: [], paused: paused.contains("hk:" + en.macro))
+        }
+        // the name a press goes by: its media form, else its key name
+        var names = KeyMap.names, sysNames: [Int: String] = [:]
+        for f in FnRow.KEYS.reversed() { for c in f.codes { names[c] = f.name }; for c in f.sys { sysNames[c] = f.name } }
+        let learn = learning != nil
+        planLock.lock(); plan.armed = armed; plan.learning = learn; plan.names = names; plan.sysNames = sysNames; planLock.unlock()
     }
 
     /// the next top-row key or chord he presses (any form) is handed back; Escape or the time running out gives nil
@@ -501,46 +509,28 @@ final class KeyRemap {
         guard state == 0xA || state == 0xB else { return nil }
         return Press(id: "s:\(key)", down: state == 0xA, rep: flags & 1 == 1, mods: mods, code: nil, sys: key)
     }
-    private static func matches(_ key: String, _ p: Press) -> Bool {
-        if let f = FnRow.keyForm(key) {
-            if let s = p.sys, f.sys.contains(s) { return true }
-            if let c = p.code, f.codes.contains(c) { return true }
-            return false
-        }
-        if let c = KeyMap.codes[key], let pc = p.code { return c == pc }
-        return false
-    }
-    /// the name a press goes by: its media form, else its key name
-    private static func name(_ p: Press) -> String? {
-        if let f = FnRow.KEYS.first(where: { matches($0.name, p) }) { return f.name }
-        if let c = p.code { return KeyMap.names[c] }
-        return nil
-    }
+    private static let notKeys: Set<String> = ["shift", "rightshift", "cmd", "rightcmd", "alt", "rightalt", "ctrl", "rightctrl", "capslock", "fn"]
 
-    private func handle(_ type: CGEventType, _ e: CGEvent) -> Unmanaged<CGEvent>? {
-        let pass = Unmanaged.passUnretained(e)
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
-            reenabled += 1
-            return pass
+    /// On the tap's own thread; true = swallowed. Only the plan is read here, the work goes to the main thread.
+    private func handle(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        if e.getIntegerValueField(.eventSourceUserData) == MACRO_MARK { return false }   // our own posts
+        guard let p = KeyRemap.decode(type, e) else { return false }
+        planLock.lock(); defer { planLock.unlock() }
+        if !p.down { return plan.held.remove(p.id) != nil }
+        if plan.learning {
+            let name = p.code == kVK_Escape_ ? nil : (p.sys.map { plan.sysNames[$0] } ?? p.code.map { plan.names[$0] }) ?? nil
+            if p.code != kVK_Escape_ { guard let n = name, !KeyRemap.notKeys.contains(n) else { return false } }
+            plan.held.insert(p.id); plan.learning = false
+            let m = name == nil ? [] : p.mods
+            DispatchQueue.main.async { self.endLearn(m, name) }
+            return true
         }
-        if e.getIntegerValueField(.eventSourceUserData) == MACRO_MARK { return pass }   // our own posts
-        guard let p = KeyRemap.decode(type, e) else { return pass }
-        if !p.down { return held.remove(p.id) != nil ? nil : pass }
-        if learning != nil {
-            if p.code == kVK_Escape_ { held.insert(p.id); DispatchQueue.main.async { self.endLearn([], nil) }; return nil }
-            guard let n = KeyRemap.name(p), !["shift", "rightshift", "cmd", "rightcmd", "alt", "rightalt", "ctrl", "rightctrl", "capslock", "fn"].contains(n) else { return pass }
-            held.insert(p.id)
-            let m = p.mods
-            DispatchQueue.main.async { self.endLearn(m, n) }
-            return nil
-        }
-        guard let en = entries.first(where: { KeyRemap.matches($0.key, p) && sameMods($0.mods, p.mods) }) else { return pass }
-        if Dashboard.shared.sessionPaused.contains("hk:" + en.macro) { return pass }    // paused in the Dashboard: the key is the Mac's
-        held.insert(p.id)
+        guard let a = plan.armed.first(where: { (p.sys.map($0.sys.contains) ?? p.code.map($0.codes.contains) ?? false) && sameMods($0.mods, p.mods) }) else { return false }
+        if a.paused { return false }                              // paused in the Dashboard: the key is the Mac's
+        plan.held.insert(p.id)
         let rep = p.rep
-        DispatchQueue.main.async { self.fire(en, rep) }
-        return nil
+        DispatchQueue.main.async { if a.index < self.entries.count { self.fire(self.entries[a.index], rep) } }
+        return true
     }
     private func fire(_ en: Entry, _ rep: Bool) {
         let label = keyLabel(Binding(mods: en.mods, key: en.key))
@@ -561,7 +551,7 @@ final class KeyRemap {
     /// GET /keyremap: what is armed, for tests and the Dashboard
     func status() -> [String: Any] {
         [
-            "active": tap != nil, "problem": problem ?? "", "replaced": replaced, "last": lastLine, "reenabled": reenabled,
+            "active": tap.made, "problem": problem ?? "", "replaced": replaced, "last": lastLine, "reenabled": tap.status()["switched_off_by_macos"] ?? 0, "tap": tap.status(),
             "learning": learning != nil,
             "keys": entries.map { ["macro": $0.macro, "key": $0.key, "mods": $0.mods, "label": keyLabel(Binding(mods: $0.mods, key: $0.key)),
                                    "functions": $0.functions ?? [], "kind": $0.functions == nil ? "plays the macro" : "replaces the key"] as [String: Any] },

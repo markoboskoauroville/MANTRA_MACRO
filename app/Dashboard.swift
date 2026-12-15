@@ -118,7 +118,7 @@ final class Dashboard {
         get { Set(e.settings.pausedHK.map { "hk:" + $0 }) }
         set {
             let n = Set(newValue.filter { $0.hasPrefix("hk:") }.map { String($0.dropFirst(3)) })
-            if n != e.settings.pausedHK { e.settings.pausedHK = n; e.settings.save() }
+            if n != e.settings.pausedHK { e.settings.pausedHK = n; e.settings.save(); KeyRemap.shared.publish() }
         }
     }
     var changedAt: [String: Date] = [:]

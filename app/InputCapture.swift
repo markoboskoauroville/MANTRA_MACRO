@@ -38,17 +38,19 @@ final class InputCapture: NSObject, ObservableObject {
 
     private enum Mode { case none, click, clickCount, drag, scroll }
     private let keys = KeyCapture()
-    private var tap: CFMachPort?
-    private var tapSource: CFRunLoopSource?
+    private var tap: TapGuard?                        // v53: on its own thread; it decides, the main thread does the rest
+    private struct View { var mode = Mode.none, panel = CGRect.zero, passive = false }
+    private var view = View()
+    private let viewLock = NSLock()
     private var passive = false                       // the tap could only listen: the click also reaches the app under it
     private var panel: NSPanel?
-    private var panelRect = CGRect.zero               // the panel in the tap's coordinates (global, top left origin)
+    private var panelRect = CGRect.zero { didSet { publish() } }               // the panel in the tap's coordinates (global, top left origin)
     private var hidden: NSWindow?
     private var timeout: Timer?
     private var settle: Timer?
     private var token = 0
-    private var mode = Mode.none
-    private var finishing = false
+    private var mode = Mode.none { didSet { publish() } }
+    private var finishing = false { didSet { publish() } }
     private var down: CGPoint?
     private var up: CGPoint?
     private var downButton = "Left"
@@ -261,86 +263,76 @@ final class InputCapture: NSObject, ObservableObject {
 
     private func installTap() -> Bool {
         removeTap()
-        var mask: CGEventMask = 0
         let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
                                     .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel,
                                     .keyDown, .keyUp]
-        for t in types { mask |= 1 << t.rawValue }
-        let cb: CGEventTapCallBack = { _, type, e, ref in
-            let me = Unmanaged<InputCapture>.fromOpaque(ref!).takeUnretainedValue()
-            return me.filter(type, e)
+        for filter in [true, false] {                    // without Accessibility it can only listen: the click also reaches the app under it
+            let t = TapGuard("macro capture", types: types, filter: filter, log: { NSLog("[capture] %@", $0) }) { [weak self] type, e in self?.filter(type, e) ?? false }
+            passive = !filter
+            publish()
+            if t.start() { tap = t; return true }
         }
-        let me = Unmanaged.passUnretained(self).toOpaque()
-        passive = false
-        var made = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                     eventsOfInterest: mask, callback: cb, userInfo: me)
-        if made == nil {
-            passive = true
-            made = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-                                     eventsOfInterest: mask, callback: cb, userInfo: me)
-        }
-        guard let t = made else { return false }
-        tapSource = CFMachPortCreateRunLoopSource(nil, t, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
-        CGEvent.tapEnable(tap: t, enable: true)
-        tap = t
-        return true
+        return false
     }
 
-    private func removeTap() {
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: false); CFMachPortInvalidate(t) }
-        if let s = tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
-        tap = nil
-        tapSource = nil
+    private func removeTap() { tap?.stop(); tap = nil }
+
+    /// main thread: what the tap decides from
+    private func publish() {
+        let v = View(mode: finishing ? .none : mode, panel: panelRect, passive: passive)
+        viewLock.lock(); view = v; viewLock.unlock()
     }
 
-    /// nil swallows the event. Called on the main thread by the tap.
-    fileprivate func filter(_ type: CGEventType, _ e: CGEvent) -> Unmanaged<CGEvent>? {
-        let pass = Unmanaged.passUnretained(e)
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
-            return pass
-        }
-        guard !finishing, mode != .none else { return pass }
-        let swallow: Unmanaged<CGEvent>? = passive ? pass : nil
+    /// true swallows the event. On the tap's own thread; what it means is worked out on the main thread, in order.
+    private func filter(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        viewLock.lock(); let v = view; viewLock.unlock()
+        guard v.mode != .none else { return false }
         if type == .keyDown || type == .keyUp {
-            guard e.getIntegerValueField(.keyboardEventKeycode) == 53 else { return pass }          // Esc cancels
+            guard e.getIntegerValueField(.keyboardEventKeycode) == 53 else { return false }              // Esc cancels
             if type == .keyDown { DispatchQueue.main.async { InputCapture.shared.cancel() } }
-            return swallow
+            return true
         }
         let p = e.location
-        if panelRect.contains(p) { return pass }                                                      // CANCEL's own click
+        if v.panel.contains(p) { return false }                                                          // CANCEL's own click
+        let scrolling = v.mode == .scroll
         switch type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            if mode == .scroll { return pass }
-            settle?.invalidate(); settle = nil
-            if down == nil {
-                down = p
-                downButton = type == .leftMouseDown ? "Left" : (type == .rightMouseDown ? "Right" : "Middle")
-            }
-            count = max(count, Int(e.getIntegerValueField(.mouseEventClickState)))
-            return swallow
+            if scrolling { return false }
+            let b = type == .leftMouseDown ? "Left" : (type == .rightMouseDown ? "Right" : "Middle")
+            let clicks = Int(e.getIntegerValueField(.mouseEventClickState))
+            DispatchQueue.main.async { InputCapture.shared.mouseDown(p, b, clicks) }
+            return true
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            return mode == .scroll ? pass : swallow
+            return !scrolling
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            if mode == .scroll { return pass }
-            up = p
-            DispatchQueue.main.async { InputCapture.shared.mouseUp() }
-            return swallow
+            if scrolling { return false }
+            DispatchQueue.main.async { InputCapture.shared.up = p; InputCapture.shared.mouseUp() }
+            return true
         case .scrollWheel:
-            guard mode == .scroll else { return pass }
-            if e.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0 { return swallow }       // the coasting after the fingers left
-            wheelY += Double(e.getIntegerValueField(.scrollWheelEventPointDeltaAxis1))
-            wheelX += Double(e.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
-            settle?.invalidate()
-            let t = token
-            settle = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
-                guard let s = self, s.token == t, !s.finishing else { return }
-                s.scrolled()
-            }
-            return swallow
+            guard scrolling else { return false }
+            if e.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0 { return true }               // the coasting after the fingers left
+            let dy = Double(e.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)), dx = Double(e.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
+            DispatchQueue.main.async { InputCapture.shared.wheel(dx, dy) }
+            return true
         default:
-            return pass
+            return false
+        }
+    }
+
+    private func mouseDown(_ p: CGPoint, _ button: String, _ clicks: Int) {
+        guard !finishing, mode != .none else { return }
+        settle?.invalidate(); settle = nil
+        if down == nil { down = p; downButton = button }
+        count = max(count, clicks)
+    }
+    private func wheel(_ dx: Double, _ dy: Double) {
+        guard !finishing, mode == .scroll else { return }
+        wheelX += dx; wheelY += dy
+        settle?.invalidate()
+        let t = token
+        settle = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
+            guard let s = self, s.token == t, !s.finishing else { return }
+            s.scrolled()
         }
     }
 
