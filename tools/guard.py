@@ -33,7 +33,11 @@ one lease never renewed, 300 s ceiling. The lock never engages on the lock scree
     guard release-all                               FAILSAFE: everything released, even a wedged lock (kills and restarts
                                                     Macro Recorder if it does not answer in 2 s)
     guard status | last | log [N] | wait-idle [S]   read only
-Exit codes: 0 held / given back / done; 130 ABORTED (Marko took over: TAKE OVER, Escape, the Mac is his until he gives it
+  WHERE MARKO IS (22.12.2026, MACRO_SKILLS tools/where.py; `macro expect --help`): --expect "app=DaVinci Resolve; page=color;
+  window=Koncert" (or once per session: macro expect "..."): checked before the guard is taken, at every step, after the
+  command, and app + page while it runs. Not so = nothing is done (or the command is stopped), exit 7, "expected X, found Y".
+  His page is never switched back. Without an expectation `guard begin|run` only says where he is.
+Exit codes: 7 WHERE: another place than expected, stopped; 0 held / given back / done; 130 ABORTED (Marko took over: TAKE OVER, Escape, the Mac is his until he gives it
 back); 3 no guard (Macro Recorder not running, no Accessibility); 4 still queued behind another holder after 180 s.
 Messages on stderr say which: "guard: held", "guard: queued behind X (position N)", "guard: released", "guard: ABORTED".
 Env: GUARD_OWNER (who holds it; default the Claude Code process above), GUARD=0 runs the command unguarded.
@@ -60,6 +64,31 @@ class Overridden(Exception):
 
 class Unavailable(Exception):
     """Macro Recorder is not running / has no Accessibility: NOTHING is guarded."""
+
+
+class Misplaced(Exception):
+    """Marko is not where the holder expected him (app, page, window): nothing was done. Never "run it unguarded" on this."""
+
+
+def _where():
+    """the one place check (MACRO_SKILLS/tools/where.py), or None where that repository is not installed"""
+    p = os.path.expanduser('~/Developer/MACRO_SKILLS/tools')
+    if p not in sys.path:
+        sys.path.append(p)
+    try:
+        import where
+        return where
+    except ImportError:
+        return None
+
+
+def _place(what, o, when, keys=None):
+    w = _where()
+    if w is None:
+        if os.environ.get('GUARD_EXPECT'):
+            raise Misplaced('an expectation is set but MACRO_SKILLS/tools/where.py is missing: not checked, not done')
+        return None
+    return w.guard_check(what, o, when, **({'keys': keys} if keys else {}))
 
 
 def _say(msg, quiet=False):
@@ -225,6 +254,9 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     if st.get('lock') == 'unreachable':
         raise Unavailable('Macro Recorder (Mantra) is not running on 127.0.0.1:8829: nothing is guarded')
     mine = st.get('lock') == 'on' and st.get('owner') == o
+    bad = _place(what, o, 'before')                    # before the screen goes dark and before his app is left
+    if bad:
+        raise Misplaced(bad)
     if not mine:
         _keyboard_lease(o, pid, what, quiet)
         wait_idle()
@@ -245,6 +277,11 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     if os.environ.get('GUARD_ESTIMATE'):
         body['estimate'] = float(os.environ['GUARD_ESTIMATE'])
     while True:
+        if not mine:                                   # he may have moved while his still moment or the queue was waited for
+            bad = _place(what, o, 'before')
+            if bad:
+                _keyboard_release(o)
+                raise Misplaced(bad)
         r = _call('POST', '/lock', body)
         if r.get('ok'):
             if os.environ.get('GUARD_SPOTLIGHT'):
@@ -263,6 +300,14 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
                 t = time.time() + 1.2
                 while time.time() < t and status().get('front_now') != r['refront']:
                     time.sleep(0.08)
+                w = _where()
+                if w and not mine:
+                    w.undo_refront(r['refront'], o)    # the place was right a moment ago; the guard itself changed it
+            if not mine:
+                bad = _place(what, o, 'before')
+                if bad:
+                    end(own=(o, pid))
+                    raise Misplaced(bad)
             return r
         if r.get('overridden'):
             raise Overridden(r.get('error'))      # the Mac is his until he gives it back: never wait him out
@@ -377,8 +422,9 @@ def release_all(why='release-all'):
 class _Watch(threading.Thread):
     """Renews the lease every PING_S while the work runs; when Marko takes over (or the lock is gone), calls on_override once."""
 
-    def __init__(self, o, on_override, renew=True):
+    def __init__(self, o, on_override, renew=True, place=None):
         super().__init__(daemon=True)
+        self.place = place                             # returns the words of a stop when he left the expected app or page
         self.o, self.on_override, self.stop = o, on_override, threading.Event()
         self.renew = renew
         self.fired = False
@@ -389,6 +435,12 @@ class _Watch(threading.Thread):
             n += 1
             if self.renew and n % int(PING_S / 0.25) == 0:
                 ping((self.o, 0))
+            if self.place and n % 2 == 0:
+                bad = self.place()
+                if bad and not self.stop.is_set():
+                    self.fired = True
+                    self.on_override({'lock': 'misplaced', 'ended': bad})
+                    return
             st = status()
             if st.get('lock') == 'overridden' or (st.get('lock') == 'off' and not st.get('giving_back')) or \
                     (st.get('lock') == 'on' and st.get('owner') not in (self.o, None, '')):
@@ -452,6 +504,9 @@ def run(cmd, what=None, seconds=60, restore=True, linger_ms=0, quiet=False):
     except Unavailable as e:
         _say('NOT held, command not run: %s' % e, quiet)
         return 4 if getattr(e, 'queued', False) else 3
+    except Misplaced as e:
+        _say('NOT run: %s' % e, quiet)
+        return 7
     env = dict(os.environ, GUARD_OWNER=o[0], GUARD_PID=str(o[1]))
     p = subprocess.Popen(cmd, env=env, start_new_session=True)
     stopped = []
@@ -465,7 +520,9 @@ def run(cmd, what=None, seconds=60, restore=True, linger_ms=0, quiet=False):
                 os.killpg(p.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    w = _Watch(o[0], kill)
+    wh = _where()
+    seen = bool(wh and not wh.off() and wh.session_expect(o[0]))
+    w = _Watch(o[0], kill, place=(lambda: _place(what, o[0], 'during', ('app', 'page'))) if seen else None)
     w.start()
     try:
         rc = p.wait()
@@ -473,7 +530,11 @@ def run(cmd, what=None, seconds=60, restore=True, linger_ms=0, quiet=False):
         os.killpg(p.pid, signal.SIGINT)
         rc = p.wait()
     w.stop.set()
+    bad = _place(what, o[0], 'after') if seen and not stopped else None
     end(linger_ms, own=o)
+    if bad or (stopped and stopped[0].get('lock') == 'misplaced'):
+        _say(bad or 'command stopped: ' + stopped[0]['ended'], quiet)
+        return 7
     if stopped:
         why = 'Marko took over (TAKE OVER)' if stopped[0].get('lock') == 'overridden' else \
             'the guard was lifted (%s)' % (stopped[0].get('ended') or stopped[0].get('lock'))
@@ -538,6 +599,9 @@ def main(argv):
         est = _opt(a, '--estimate', None)
         if est:
             os.environ['GUARD_ESTIMATE'] = str(est)
+        ex = _opt(a, '--expect', None)
+        if ex:
+            os.environ['GUARD_EXPECT'] = ex
         sp = _opt(a, '--spotlight', None)
         if sp:
             os.environ['GUARD_SPOTLIGHT'] = sp
@@ -569,6 +633,9 @@ def main(argv):
         except Unavailable as e:
             print('guard: NOT held: %s' % e)
             return 4 if getattr(e, 'queued', False) else 3
+        except Misplaced as e:
+            print('guard: NOT held: %s' % e)
+            return 7
         o, pid = owner()
         print('guard: held by %s (pid %s)%s; lease %g s idle, %s s max: hold it per burst, `guard end` when the steps are done'
               % (o, pid, ' nested' if r.get('nested') else '', idle, (r.get('lease') or {}).get('max_left', secs)))

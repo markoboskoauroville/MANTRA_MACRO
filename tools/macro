@@ -52,6 +52,13 @@
 #     `paused` or `running`, exit 0. HTTP: POST 127.0.0.1:8829/pause /resume, GET /pause {"paused": true|false}.
 #     App not running: the state is kept in ~/.mantra_macro/paused and the app starts paused.
 # Prints ok or the error (recalibrate and view print their report); exit 0 on ok. Waits up to MACRO_TIMEOUT seconds (default 120).
+# 22.12.2026: where Marko is (MACRO_SKILLS/tools/where.py): `macro where`, `macro expect "app=..; page=..; window=.."`; `macro run|do`
+# check the place and the target before and after every input line and stop on a change or a miss (exit 7). MACRO_WHERE=0 skips it.
+WHEREPY="$HOME/Developer/MACRO_SKILLS/tools/where.py"
+case "$1" in
+  where|expect) exec python3 "$WHEREPY" "$@" ;;
+  run|do) [ "${MACRO_WHERE:-1}" != 0 ] && [ -f "$WHEREPY" ] && exec python3 "$WHEREPY" play "$1" "$2" ;;
+esac
 case "$1" in has) shift; exec macroskill has "$@" ;; skills) shift; exec macroskill "$@" ;; esac
 # v29: pause / resume / pause-status over 127.0.0.1:8829 (answered at once, also while a macro runs)
 PF="$HOME/.mantra_macro/paused"
@@ -190,12 +197,13 @@ case "$1" in
   run|do|click-text)
     if [ "${MACRO_GUARD:-1}" != 0 ] && [ "${GUARD:-1}" != 0 ] && command -v guard >/dev/null 2>&1; then
       secs=$(( ${MACRO_TIMEOUT:-120} + 5 ))
-      why=$(printf 'Macro Recorder: %s %s' "$1" "$(printf '%s' "$2" | head -c 60)" | tr -d '"\\' | tr '\n' ' ')
+      why=$(printf 'Macro Recorder: %s %s' "$1" "$(printf '%s' "${MACRO_WHAT:-$2}" | head -c 60)" | tr -d '"\\' | tr '\n' ' ')
       [ "${MACRO_DIM:-1}" = 0 ] && export GUARD_DIM=0          # v51: no spotlight for a very short invisible job
       [ -n "$MACRO_ESTIMATE" ] && export GUARD_ESTIMATE="$MACRO_ESTIMATE"
-      if guard begin --seconds "$secs" "$why" >/dev/null 2>&1; then
+      said=$(guard begin --seconds "$secs" "$why" 2>&1); rc=$?
+      if [ $rc = 0 ]; then
         trap 'guard end --linger "${MACRO_LINGER:-2500}" >/dev/null 2>&1' EXIT
-      fi
+      elif [ $rc = 7 ]; then rm -f "$IN/$id.part"; printf '%s\n' "$said"; exit 7; fi
     fi ;;
 esac
 mv "$IN/$id.part" "$IN/$id.ahk"
