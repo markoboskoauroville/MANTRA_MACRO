@@ -36,7 +36,8 @@ one lease never renewed, 300 s ceiling. The lock never engages on the lock scree
   WHERE MARKO IS: check where Marko is at start and before every action; a miss = stop. (22.12.2026, MACRO_SKILLS tools/where.py; `macro expect --help`): --expect "app=DaVinci Resolve; page=color;
   window=Koncert" (or once per session: macro expect "..."): checked before the guard is taken, at every step, after the
   command, and app + page while it runs. Not so = nothing is done (or the command is stopped), exit 7, "expected X, found Y".
-  His page is never switched back. Without an expectation `guard begin|run` only says where he is.
+  His page is never switched back. Without an expectation nothing stops: `guard begin|run` only say where he is.
+  At the start (not for a step inside a held guard) both print "guard: Marko is at: app · window · picture <file>".
 Exit codes: 7 WHERE: another place than expected, stopped; 0 held / given back / done; 130 ABORTED (Marko took over: TAKE OVER, Escape, the Mac is his until he gives it
 back); 3 no guard (Macro Recorder not running, no Accessibility); 4 still queued behind another holder after 180 s.
 Messages on stderr say which: "guard: held", "guard: queued behind X (position N)", "guard: released", "guard: ABORTED".
@@ -89,6 +90,21 @@ def _place(what, o, when, keys=None):
             raise Misplaced('an expectation is set but MACRO_SKILLS/tools/where.py is missing: not checked, not done')
         return None
     return w.guard_check(what, o, when, **({'keys': keys} if keys else {}))
+
+
+def _here(o):
+    """where Marko is, with his window's picture: asked at the START of a `guard begin|run`, before the screen goes dark.
+    None for a step inside a held guard, or with the check switched off (MACRO_WHERE=0: `macro run|do` has said it already)."""
+    w = _where()
+    if w is None or w.off() or os.environ.get('MACRO_WHERE') == '0':
+        return None
+    st = status()
+    if st.get('lock') == 'unreachable' or (st.get('lock') == 'on' and st.get('owner') == o):
+        return None
+    try:
+        return w.here()
+    except Exception as e:                             # saying where he is never stops the guard
+        return 'Marko is at: not readable (%s)' % type(e).__name__
 
 
 def _say(msg, quiet=False):
@@ -496,6 +512,9 @@ def run(cmd, what=None, seconds=60, restore=True, linger_ms=0, quiet=False):
         return subprocess.call(cmd)
     name, _ = owner()
     o = (name, os.getpid())
+    at = _here(o[0])
+    if at:
+        _say(at, quiet)
     try:
         begin(what, seconds, restore, own=o, quiet=quiet)
     except Overridden as e:
@@ -625,6 +644,9 @@ def main(argv):
         if os.environ.get('GUARD') == '0':
             print('guard: skipped (GUARD=0)')
             return 0
+        at = _here(owner()[0])
+        if at:
+            print('guard: ' + at)
         try:
             r = begin(what, secs, restore, idle=idle, quiet=True)
         except Overridden as e:
