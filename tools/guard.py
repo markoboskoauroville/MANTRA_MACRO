@@ -33,7 +33,7 @@ one lease never renewed, 300 s ceiling. The lock never engages on the lock scree
     guard release-all                               FAILSAFE: everything released, even a wedged lock (kills and restarts
                                                     Macro Recorder if it does not answer in 2 s)
     guard status | last | log [N] | wait-idle [S]   read only
-  WHERE MARKO IS (22.12.2026, MACRO_SKILLS tools/where.py; `macro expect --help`): --expect "app=DaVinci Resolve; page=color;
+  WHERE MARKO IS: check where Marko is at start and before every action; a miss = stop. (22.12.2026, MACRO_SKILLS tools/where.py; `macro expect --help`): --expect "app=DaVinci Resolve; page=color;
   window=Koncert" (or once per session: macro expect "..."): checked before the guard is taken, at every step, after the
   command, and app + page while it runs. Not so = nothing is done (or the command is stopped), exit 7, "expected X, found Y".
   His page is never switched back. Without an expectation `guard begin|run` only says where he is.
