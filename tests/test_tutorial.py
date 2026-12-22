@@ -14,7 +14,7 @@ import json, math, os, subprocess, sys, tempfile, time, urllib.request
 TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools')
 GUARD = os.path.join(TOOLS, 'guard.py')
 URL = 'http://127.0.0.1:8829'
-TEXT = '\n'.join(['the quick brown fox jumps over the lazy dog 0123456789'] * 12)
+TEXT = '\n'.join(['the quick brown fox jumps over the lazy dog 0123456789'] * 40)      # fills the window: every click lands in text, so a ⌃D has something to delete
 BOUNDS = (200, 150, 900, 650)
 
 
@@ -98,7 +98,7 @@ def report(checks):
 
 
 def inner_tutorial():
-    before = mean(shot('before'))
+    before = float(os.environ['TT_BRIGHT'])
     pts = [(300, 300), (700, 300), (700, 450), (400, 450)]
     p0 = call('/status')['ring']['pulses']
     m = macro('CoordMode "Mouse", "Screen"\nWinActivate "TextEdit"\nSleep 500\n' +
@@ -122,7 +122,7 @@ def inner_tutorial():
     c.wait()
     return report({
         'frames at rest: %d (at least 6)' % len(frames): len(frames) >= 6,
-        'full brightness in every frame': all(abs(f[1] - before) < 0.05 * before for f in frames),
+        'full brightness in every frame': all(abs(f[1] - before) < 0.04 * before for f in frames),
         'red ring at the pointer in every frame': all(f[2] >= 14 for f in frames),
         'ring window centred on the pointer': all(f[3] and math.dist(f[0], f[3]) <= 2 for f in frames),
         'one pulse per click': s['ring']['pulses'] - p0 == len(pts),
@@ -146,26 +146,40 @@ def main():
         return 1
     d = tempfile.mkdtemp(prefix='tutorialtest-')
     print('frames in', d)
+    front = osa('tell application "System Events" to get POSIX path of application file of first process whose frontmost is true')
+    ours = subprocess.run(['pgrep', '-xq', 'TextEdit']).returncode != 0
+    if ours:
+        subprocess.run(['open', '-g', '-a', 'TextEdit'], check=True)
+        time.sleep(2)
     doc = osa('tell application "TextEdit"\nset d to make new document with properties {text:"%s"}\nset bounds of window 1 to {%d, %d, %d, %d}\nreturn name of d\nend tell'
               % ((TEXT.replace('\n', '\\n'),) + BOUNDS))
     os.environ.update(TT_DIR=d, TT_DOC=doc)
     call('/spotlight', {'capture': True})             # the dark panels are normally left out of captures: here they must be seen
     try:
+        # the reference: TextEdit in front under the plain guard (--no-dim), before any tutorial hold
+        subprocess.run([sys.executable, GUARD, 'run', '--what', 'reference picture', '--no-dim', '--max-hold', '10', '--', 'sh', '-c',
+                        'open -a TextEdit; sleep 0.8; exec "$0" "$1" --reference', sys.executable, __file__], check=True)
+        from PIL import Image
+        os.environ['TT_BRIGHT'] = str(mean(Image.open(os.path.join(d, 'before.png')).convert('RGB')))
         rc = subprocess.call([sys.executable, GUARD, 'run', '--what', 'tutorial look test', '--tutorial', '--max-hold', '60', '--',
                               sys.executable, __file__, '--tutorial'])
         time.sleep(1.5)
         gone = ring_window() is None
         rc |= report({'the ring goes with the hold': gone})
-        from PIL import Image
-        os.environ['TT_BRIGHT'] = str(mean(Image.open(os.path.join(d, 'before.png')).convert('RGB')))
         rc |= subprocess.call([sys.executable, GUARD, 'run', '--what', 'default look test', '--max-hold', '20', '--',
                                sys.executable, __file__, '--default'])
     finally:
         call('/spotlight', {'capture': False})
         osa('tell application "TextEdit" to close document "%s" saving no' % doc)
+        if ours:                                      # opened here: closed again, unless a document with text is in it
+            osa('tell application "TextEdit"\nset n to 0\nrepeat with d in documents\nif (text of d as string) is not "" then set n to n + 1\nend repeat\nif n is 0 then quit saving no\nend tell')
+    subprocess.run(['open', front])                   # the app that was in front before the test
     print('ALL PASS' if rc == 0 else 'FAILED')
     return 1 if rc else 0
 
 
 if __name__ == '__main__':
+    if '--reference' in sys.argv:
+        shot('before')
+        sys.exit(0)
     sys.exit(inner_tutorial() if '--tutorial' in sys.argv else inner_default() if '--default' in sys.argv else main())

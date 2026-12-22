@@ -308,3 +308,13 @@ Marko: "make macro recording icon on the menu bar also in the color of copper." 
 v52 also: no pipes on the Macro Recorder menu-bar item (Marko 14.12.2026: remove the pipes between AAM and Macro Recorder icons).
 
 Installed 15.12.2026 in /Applications (the version before: ~/Backups/INPUT_TAPS_2026-12-15).
+
+## v55 (22.12.2026): the tutorial look, `guard begin|run --tutorial`
+Marko: "There should be a circle around the mouse, red circle and that's it. So I know it's tutorial and I'm blocked from touching
+the screen, but it's not blacked out." app/CursorRing.swift: a click-through panel one level above the bar, 56 pt red ring, 4 pt line,
+follows the pointer at 60 Hz, pulses at each marked mouse-down (seen in the tap). InputLock.syncRing turns it on and off from the
+didSets of state, pausedAt and tutorial. POST /lock {tutorial: true}; GUARD_TUTORIAL=1 (also `macro do|run`, "; tutorial" in a script);
+/status: look, looks, ring. /spotlight is refused during it. The dark spotlight is unchanged and the default.
+Test: `python3 tests/test_tutorial.py` (about 20 s, safe with chats open: its only foreign key is Ctrl-D, never replayed).
+Installed 22.12.2026 by the app's own updater; v54 kept in ~/Backups/MACRO_RECORDER_v54_2026-12-22.
+Open: `Send "{Alt down}"` + Click does not reach Blender as Alt+click (found by Q138 on v54, tested once).

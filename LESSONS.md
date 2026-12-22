@@ -403,3 +403,8 @@ Chrome's own full-screen Spaces (only the throwaway window).
 - A filter tap on the main run loop makes the whole Mac wait for the app's main thread, even when the callback itself is short. Own thread, always.
 - KeyMap.codes / names come from the keyboard layout (TIS), main thread only: prepare them for the tap, never ask in it.
 - What the callback reads must be a copy kept ready (didSet -> publish); reading another object's live dictionary from the tap's thread is a crash waiting.
+
+- 22.12.2026 (v55): a brightness test needs its reference with the SAME window active: TextEdit's toolbar alone lights up 5 %. The dark
+  panels are left out of captures (sharingType none): POST /spotlight {"capture": true} first, or a "not dark" test proves nothing.
+- 22.12.2026: a GitHub build that fails after 15 min with no steps was never given a Mac runner (annotation "not acquired by Runner"):
+  `gh run rerun <id>`, nothing to fix in the code.
