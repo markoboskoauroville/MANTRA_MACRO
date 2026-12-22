@@ -1088,7 +1088,7 @@ final class MacHost: ScriptHost {
     }
     func keyEvent(_ c: CGKeyCode, _ down: Bool, _ mods: [String]) {
         guard let ev = CGEvent(keyboardEventSource: src, virtualKey: c, keyDown: down) else { return }
-        ev.flags = KeyMap.flags(mods); ev.markedPost()
+        ev.flags = KeyMap.keyFlags(c, mods); ev.markedPost()
     }
     func key(_ mods: [String], _ name: String) throws {
         try check()

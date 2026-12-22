@@ -73,6 +73,13 @@ enum KeyMap {
         if mods.contains("cmd") { f.insert(.maskCommand) }
         return f
     }
+    /// v54: the flags of a KEY event. A real keyboard sends F1...F20 with the fn flag, and shortcuts on F-keys (Carbon
+    /// hot keys) fire only with it. Our posts carry MACRO_MARK, so the recorder's own Fn + F1/F2 replacements never see them.
+    static func keyFlags(_ code: CGKeyCode, _ mods: [String]) -> CGEventFlags {
+        var f = flags(mods)
+        if let name = names[Int(code)], name.hasPrefix("f"), let n = Int(name.dropFirst()), (1...20).contains(n) { f.insert(.maskSecondaryFn) }
+        return f
+    }
     static func mods(_ f: CGEventFlags, fn: Bool = false) -> [String] {
         var m: [String] = []
         if f.contains(.maskCommand) { m.append("cmd") }

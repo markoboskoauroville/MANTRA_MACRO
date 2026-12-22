@@ -1,5 +1,10 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+## v54 (22.12.2026): Send {F-key} carries the fn flag
+A real keyboard sends F1...F20 with the fn flag and F-key shortcuts fire only with it; until v53 `Send "{F3}"` posted none.
+One place: `KeyMap.keyFlags` (app/Keys.swift), used by `MacHost.keyEvent`. Test on screen:
+`python3 ~/Developer/G815_LIGHTS/tests/f3_claude.py --macro`.
+
 ## v53 (15.12.2026): the event taps off the main thread
 Every filter tap makes every key and click of the Mac wait for its callback; until v52 the callbacks ran on the main run loop, behind
 windows, HTTP answers (`DispatchQueue.main.sync` in LockServer) and AX work. `app/TapGuard.swift` (kit MANTRA_MANIFEST kits/tap-guard,
