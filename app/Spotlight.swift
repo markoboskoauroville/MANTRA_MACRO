@@ -324,6 +324,9 @@ final class Spotlight {
         let est = (j["estimate"] as? NSNumber)?.doubleValue, stepText = j["step"] as? String
         let secs = min(max((j["seconds"] as? NSNumber)?.doubleValue ?? 30, 1), 300)
         let out: [String: Any] = DispatchQueue.main.sync { () -> [String: Any] in
+            if InputLock.shared.state == .on && InputLock.shared.tutorial {      // v55: a tutorial hold is never darkened
+                return ["ok": false, "error": "tutorial look: no spotlight, the red ring is on"]
+            }
             if !self.active {
                 if !(j["start"] as? Bool ?? true) { return ["ok": false, "error": "the spotlight is off (no guarded run now)"] }
                 let lockText: String = InputLock.shared.state == .on ? ((InputLock.shared.status()["text"] as? String) ?? "") : ""

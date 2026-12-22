@@ -146,7 +146,7 @@ IN="$HOME/.mantra_macro/inbox"; mkdir -p "$IN"
 id="$(date +%s)-$$"
 case "$1" in
   run) printf 'run: %s\n' "$2" > "$IN/$id.part" ;;
-  do)  { [ "${MACRO_DIM:-1}" = 0 ] && printf '; no-dim\n'; [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; [ -n "$MACRO_MAX_HOLD" ] && printf '; max-hold: %s\n' "$MACRO_MAX_HOLD"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
+  do)  { [ "${GUARD_TUTORIAL:-0}" = 1 ] && printf '; tutorial\n'; [ "${MACRO_DIM:-1}" = 0 ] && printf '; no-dim\n'; [ -n "$MACRO_SECONDS" ] && printf '; lock-seconds: %s\n' "$MACRO_SECONDS"; [ -n "$MACRO_MAX_HOLD" ] && printf '; max-hold: %s\n' "$MACRO_MAX_HOLD"; if [ "$2" = "-" ]; then cat; else printf '%s\n' "$2"; fi; } > "$IN/$id.part" ;;
   lock) # v27: through the guard (owner = this Claude session, queue, idle wait, his keys given back at unlock)
         if command -v guard >/dev/null 2>&1 && [ "${GUARD:-1}" != 0 ]; then
           out=$(guard begin --seconds "${3:-600}" "${2:-working}" 2>&1); case "$out" in *"guard: held by"*) echo "lock on"; exit 0;; *) echo "error: $out"; exit 1;; esac

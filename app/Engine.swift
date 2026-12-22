@@ -478,7 +478,8 @@ final class Engine: ObservableObject {
             if let m = Engine.maxHold(t) { hard = m }
             else { hard = max(Int(InputLock.RUN_DEFAULT_MAX), est.secs.map { est.explicit ? $0 + 30 : $0 * 2 + 30 } ?? 0) }
             if usesInput, let why = InputLock.shared.runBegin(name: name, by: by, seconds: est.secs, hard: min(Int(InputLock.CEILING), hard),
-                                                                       dim: t.range(of: #"(?m)^\s*;\s*no-dim\b"#, options: .regularExpression) == nil) {
+                                                                       dim: t.range(of: #"(?m)^\s*;\s*no-dim\b"#, options: .regularExpression) == nil,
+                                                                       tutorial: t.range(of: #"(?m)^\s*;\s*tutorial\s*$"#, options: .regularExpression) != nil) {
                 if let id { activeRuns.removeAll { $0.id == id } }
                 say(why, GREYC, 4); done?(false, why, nil); return nil
             }

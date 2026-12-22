@@ -105,7 +105,7 @@ final class InputLock {
     static let ORANGE = NSColor(srgbRed: 0xE8 / 255, green: 0xA3 / 255, blue: 0x3D / 255, alpha: 1)
     static let BARBG = NSColor(srgbRed: 0x10 / 255, green: 0x11 / 255, blue: 0x14 / 255, alpha: 0xF2 / 255)
 
-    private(set) var state: LockState = .off { didSet { publish() } }
+    private(set) var state: LockState = .off { didSet { publish(); syncRing() } }
     private(set) var problem: String?                // why it could not lock (Accessibility missing)
     private(set) var overrides = 0                   // how many times Marko took over: a run compares it before and after
     private var lastText = "", label = "", who = "CLAUDE"
@@ -115,7 +115,7 @@ final class InputLock {
     private var runDepth = 0                         // scripts running now
     // v53 (15.12.2026): the tap has its own thread (TapGuard.swift), so his hands never wait for this app's main thread. The
     // callback reads only `view`, kept in step by the didSets of what it needs.
-    private struct View { var on = false, emergency = false, paused = false, passKeys = false
+    private struct View { var on = false, emergency = false, paused = false, passKeys = false, tutorial = false
                           var suspendedUntil = Date.distantPast, bars: [CGRect] = [], stopCode: Int?, marked = 0.0 }
     private var view = View()
     private let viewLock = NSLock()
@@ -146,17 +146,20 @@ final class InputLock {
     private var lastBeat = Date()
     private(set) var ended = ""                      // how the last lock ended: unlock, takeover, escape, heartbeat, holder-gone, time
     // v29 (16.11.2026) PAUSE: while paused the lock stays on (its owner, its bar) but lets Marko's hands through
-    private var pausedAt: Date? { didSet { publish() } }
+    private var pausedAt: Date? { didSet { publish(); syncRing() } }
     private var macroApp: NSRunningApplication?      // the app the macro had in front when it paused: front again on resume
     var isPaused: Bool { pausedAt != nil }
     /// v46: escHold 0 = Escape does nothing (the default: Marko, 5.12.2026, "without me ever stopping it"); only a holder that
     /// asks for it (esc_hold, Talk Mode's own mode) gets Escape-held-to-end back. maxHold: the holder's own watchdog (<= 300 s).
     struct Options { var passKeys = false; var plainBar = false; var noBlob = false; var escHold: TimeInterval = 0; var beat: TimeInterval = 0
                      var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false; var maxHold: TimeInterval = 0
-                     var dim = true; var estimate: TimeInterval = 0 }      // v51: the spotlight (Spotlight.swift) and its clock
+                     var dim = true; var tutorial = false; var estimate: TimeInterval = 0 }      // v51: the spotlight (Spotlight.swift) and its clock
     // v51: the spotlight. dimThis: this lock darkens the screens (Claude's holders and runs; not Marko's own MACRO runs, not
     // --no-dim). giveBack: the guard's give-back, run after the spotlight has faded out (0.4 s).
     private var dimThis = true
+    // v55: the tutorial look (CursorRing.swift): never dark, a red ring at the pointer instead. The outer hold's look wins.
+    private(set) var tutorial = false { didSet { publish(); syncRing() } }
+    private func syncRing() { CursorRing.shared.set(state == .on && tutorial && pausedAt == nil) }
     private var estimateSecs: TimeInterval = 0
     private var giveBack: (() -> Void)?
     var givingBack: Bool { giveBack != nil }
@@ -192,7 +195,7 @@ final class InputLock {
     // MARK: the engine's side: a run starts and ends
 
     /// A script starts. Returns nil when it may run, else why it is refused.
-    func runBegin(name: String, by: Caller, seconds: Int?, hard: Int, dim: Bool = true) -> String? {
+    func runBegin(name: String, by: Caller, seconds: Int?, hard: Int, dim: Bool = true, tutorial tut: Bool = false) -> String? {
         if by == .claude {
             if state == .overridden { return "overridden by Marko: the Mac is his until he gives it back (the orange blob GIVE THE MAC BACK TO CLAUDE)" }
             if state == .requested { return "waiting for Marko: he has not yet clicked CLAUDE ASKS FOR THE MAC" }
@@ -208,7 +211,7 @@ final class InputLock {
             let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
             restoreAfter = idle < 60
             lockCaller = who + " run: " + name
-            dimThis = dim; estimateSecs = Double(seconds ?? 0)
+            tutorial = tut; dimThis = dim && !tut; estimateSecs = Double(seconds ?? 0)
         }
         engage(name, seconds: t, hard: min(Int(InputLock.CEILING), hard), manual: false)
         return nil
@@ -373,7 +376,7 @@ final class InputLock {
         escHold = options.escHold > 0 ? max(1, min(5, options.escHold)) : 0      // v46: 0 = Escape never ends it
         beatEvery = max(0, min(60, options.beat)); lastBeat = Date(); ended = ""
         GuardBook.shared.placeFront = options.placeFront
-        dimThis = options.dim
+        tutorial = options.tutorial; dimThis = options.dim && !options.tutorial
         estimateSecs = options.estimate > 0 ? options.estimate : Double(seconds)
         lockCaller = o
         if beatEvery > 0 {           // beating (Talk Mode's Space Mode, Marko's own mode): the beat is the watchdog, two hours at most
@@ -482,7 +485,7 @@ final class InputLock {
         if dimThis && who == "CLAUDE" { Spotlight.shared.begin(lastText); if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) } }
         bars.forEach { $0.text.text = barText() }
     }
-    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0; dimThis = true; estimateSecs = 0 }
+    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0; dimThis = true; tutorial = false; estimateSecs = 0 }
     /// v46: ⌃⌥⌘Esc held down right now, read from the hardware key state (left or right modifiers)
     static func chordDown() -> Bool {
         let k = { (c: CGKeyCode) in CGEventSource.keyState(.hidSystemState, key: c) }
@@ -541,6 +544,7 @@ final class InputLock {
         lingerTimer?.invalidate(); lingerTimer = nil
         manualHold = false
         state = .overridden
+        tutorial = false
         queue.removeAll()
         owner = ""; ownerDepth = 0; ownerPid = 0; ownerPids = []; leased = false; restoreAfter = true
         try? FileManager.default.removeItem(atPath: markerPath)
@@ -556,7 +560,9 @@ final class InputLock {
 
     func status() -> [String: Any] {
         var o: [String: Any] = ["lock": state.rawValue, "text": lastText, "runs": runDepth, "owner": owner, "depth": ownerDepth,
-                                "giving_back": GuardBook.shared.finishing, "ended": ended, "paused": PauseGate.shared.paused]
+                                "giving_back": GuardBook.shared.finishing, "ended": ended, "paused": PauseGate.shared.paused,
+                                "looks": ["spotlight", "tutorial", "plain"], "ring": CursorRing.shared.status()]
+        if state == .on { o["look"] = tutorial ? "tutorial" : Spotlight.shared.active ? "spotlight" : "plain" }      // v55
         if state == .on && (passKeys || plainBar || noBlob || beatEvery > 0) {
             o["options"] = ["keys": passKeys ? "pass" : "swallow", "plain_bar": plainBar, "blob": !noBlob, "esc_hold": escHold, "beat": beatEvery]
         }
@@ -856,7 +862,7 @@ final class InputLock {
     private func publish() {
         let stop = Engine.shared.settings.keys["stop"].flatMap { KeyMap.codes[$0.key] }
         viewLock.lock()
-        view.on = state == .on; view.paused = pausedAt != nil; view.passKeys = passKeys
+        view.on = state == .on; view.paused = pausedAt != nil; view.passKeys = passKeys; view.tutorial = tutorial
         view.suspendedUntil = suspendedUntil; view.bars = barRects; view.stopCode = stop
         viewLock.unlock()
     }
@@ -874,6 +880,9 @@ final class InputLock {
             return true
         }
         guard !v.paused, Date() >= v.suspendedUntil else { return false }     // v29: paused = his hands pass
+        if marked && v.tutorial && (type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown) {
+            DispatchQueue.main.async { CursorRing.shared.click() }      // v55: the ring pulses
+        }
         if marked {                                      // the macro's own hands (v34: they renew the lease)
             let now = TapGuard.clock()
             if now - v.marked > 0.2 {
@@ -997,6 +1006,7 @@ final class LockServer {
                 op.idle = (j["idle"] as? Double) ?? Double(j["idle"] as? Int ?? Int(InputLock.LEASE_IDLE))     // v34: the lease
                 op.placeFront = (j["place"] as? String) == "front"       // v34: tests: his place = the app in front now
                 op.dim = j["dim"] as? Bool ?? true                        // v51: the spotlight; false = --no-dim
+                op.tutorial = j["tutorial"] as? Bool ?? false             // v55: no dark, the red ring (--tutorial)
                 op.estimate = (j["estimate"] as? NSNumber)?.doubleValue ?? 0
                 out = L.guardLock(j["text"] as? String ?? "working", seconds: j["seconds"] as? Int ?? 60, owner: j["owner"] as? String ?? "",
                                   pid: pid_t(j["pid"] as? Int ?? 0), restore: j["restore"] as? Bool ?? true, options: op)

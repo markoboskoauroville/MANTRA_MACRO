@@ -20,14 +20,19 @@ v46 (5.12.2026, Marko: "It needs to do its work without me ever stopping it"): a
 does nothing (unless the holder asks with esc_hold). --max-hold N (or GUARD_MAX_HOLD=N): the holder's own watchdog,
 one lease never renewed, 300 s ceiling. The lock never engages on the lock screen or over Secure Input (status: refused).
 
-    guard run [--what "<what>"] [--seconds N] [--max-hold N] [--no-restore] [--estimate N] [--spotlight T] [--no-dim] -- <command> [args]
+    guard run [--what "<what>"] [--seconds N] [--max-hold N] [--no-restore] [--estimate N] [--spotlight T] [--no-dim] [--tutorial] -- <command> [args]
                                                     one command, held while it runs
     guard spotlight <x,y,w,h | App | App|window=1 | App|<query> | off> [--caption C] [--estimate N] [--step S]   (v51)
     guard estimate <seconds> [--step "step 3 of 7"] the corner clock's new estimate, counted from now (v51)
   v51 THE SPOTLIGHT: every hold darkens every screen (0.4 s fade), waits 2 s so Marko notices, then the first action runs;
   the hole follows the AX element / click / window worked on; ELAPSED and REMAINING (≈ end time) in the lower right corner.
   Always pass --estimate N (seconds) so the countdown is honest. --no-dim (GUARD_DIM=0) only for very short invisible jobs.
-    guard begin "<what>" [--seconds N] [--idle S] [--max-hold N]   a sequence: begin, then each step (macro do, guard run, ...), then end
+  v55 THE TUTORIAL LOOK (Marko, 22.12.2026: "a circle around the mouse, red circle and that's it ... I'm blocked from touching
+  the screen, but it's not blacked out"): --tutorial on begin|run, or GUARD_TUTORIAL=1 for everything a shell starts (also
+  `macro do|run`): his keys and clicks blocked as always, the bar stays, NO dark and no 2 s wait, a red ring follows the
+  pointer and pulses at each click. A lease that lapsed starts again in the look of the NEXT call: export GUARD_TUTORIAL=1
+  for a whole lesson. The look of the outer hold wins; `guard spotlight` is refused during it. status: look.
+    guard begin "<what>" [--seconds N] [--idle S] [--max-hold N] [--tutorial]   a sequence: begin, then each step (macro do, guard run, ...), then end
     guard ping                                      the holder is still working (renews the lease; rarely needed)
     guard end [--linger MS]                         give it back now (MS at most the 4 s idle)
     guard release-all                               FAILSAFE: everything released, even a wedged lock (kills and restarts
@@ -290,6 +295,9 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     # and then you start action"). Default on; GUARD_DIM=0 / --no-dim only for very short invisible jobs. GUARD_ESTIMATE=N
     # (--estimate N): the corner clock counts down from N s (default: the lock's own seconds).
     body['dim'] = os.environ.get('GUARD_DIM', '1') != '0'
+    tutorial = os.environ.get('GUARD_TUTORIAL') == '1'       # v55: no dark, the red ring round the pointer (CursorRing.swift)
+    if tutorial:
+        body.update(tutorial=True, dim=False)                # an app before v55 then shows the bar alone, never the dark
     if os.environ.get('GUARD_ESTIMATE'):
         body['estimate'] = float(os.environ['GUARD_ESTIMATE'])
     while True:
@@ -300,7 +308,7 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
                 raise Misplaced(bad)
         r = _call('POST', '/lock', body)
         if r.get('ok'):
-            if os.environ.get('GUARD_SPOTLIGHT'):
+            if os.environ.get('GUARD_SPOTLIGHT') and not tutorial:
                 spotlight(os.environ['GUARD_SPOTLIGHT'])
             settle = (r.get('settle_ms') or 0) / 1000.0
             if settle > 0:
@@ -615,6 +623,9 @@ def main(argv):
     if cmd in ('begin', 'run'):          # v51: the spotlight and its clock
         if _opt(a, '--no-dim', flag=True):
             os.environ['GUARD_DIM'] = '0'
+        if '--tutorial' in (a[:a.index('--')] if '--' in a else a):      # never the command's own flag
+            a.remove('--tutorial')
+            os.environ['GUARD_TUTORIAL'] = '1'
         est = _opt(a, '--estimate', None)
         if est:
             os.environ['GUARD_ESTIMATE'] = str(est)
