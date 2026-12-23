@@ -413,3 +413,7 @@ Chrome's own full-screen Spaces (only the throwaway window).
 `{Ctrl down}` only remembered the modifier and posted nothing, so `Send "{LWin down}{LCtrl down}..."` reached no app.
 Wispr Flow (hands-free = Command+Control) also needs the left-key bits in the flags (0x8 Command, 0x1 Control) and a
 HID-state source: measured by the microphone turning on. A script releases what it still holds when it ends.
+
+## v58: a modifier on a click must be pressed as a key too (23.12.2026)
+`Send "!{Click x y}"` set only the Alt flag on the mouse event; Blender takes modifiers from the key events and saw a plain
+click. Now it presses the key around the click or wheel. Proof: tests/test_alt_click.py (own Blender window, event.alt).

@@ -1556,8 +1556,14 @@ enum Script {
                         if act.kind == "down" { held.insert(act.key) } else { held.remove(act.key) }
                     }
                     try host.keyDownUp(act.key, act.kind == "down", heldMods())
-                case "wheel": try host.wheel(act.dir, act.times, mergeMods(act.mods))
-                case "click": try host.click(act.button, act.x, act.y, act.times, mergeMods(act.mods))
+                case "wheel", "click":
+                    // v58: !{Click} and ^{WheelUp} press the modifier as a real key around the mouse event: Blender reads
+                    // its modifiers from the keys, not from the flags on the click
+                    let own = act.mods.filter { !held.contains($0) }
+                    defer { for m in own.reversed() where held.remove(m) != nil { try? host.keyDownUp(m, false, heldMods()) } }
+                    for m in own { held.insert(m); try host.keyDownUp(m, true, heldMods()) }
+                    if act.kind == "wheel" { try host.wheel(act.dir, act.times, heldMods()) }
+                    else { try host.click(act.button, act.x, act.y, act.times, heldMods()) }
                 default: break
                 }
             }
