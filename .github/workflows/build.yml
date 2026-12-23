@@ -23,6 +23,11 @@ jobs:
           mkdir -p build
           swiftc -O -swift-version 5 -parse-as-library app/TapGuard.swift tests/TapGuardTests.swift -o build/tap_tests
           build/tap_tests
+      - name: JSON tests (v57, an infinite number never aborts the app)
+        run: |
+          mkdir -p build
+          swiftc -O -swift-version 5 -parse-as-library app/JSONSafe.swift tests/JSONSafeTests.swift -o build/json_tests
+          build/json_tests
       - name: Build
         run: SIGN=- NO_INSTALL=1 ./build.sh
       - name: Pack

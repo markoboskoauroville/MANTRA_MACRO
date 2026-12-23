@@ -89,6 +89,8 @@ enum AXApi {
               CFGetTypeID(pv) == AXValueGetTypeID(), CFGetTypeID(sv) == AXValueGetTypeID() else { return nil }
         var p = CGPoint.zero, s = CGSize.zero
         AXValueGetValue(pv as! AXValue, .cgPoint, &p); AXValueGetValue(sv as! AXValue, .cgSize, &s)
+        // v57: an app may report an infinite frame (a row not laid out yet); that is no frame, and Int() of it would trap
+        guard p.x.isFinite, p.y.isFinite, s.width.isFinite, s.height.isFinite else { return nil }
         return CGRect(origin: p, size: s)
     }
     static func rectJSON(_ r: CGRect) -> [String: Any] {

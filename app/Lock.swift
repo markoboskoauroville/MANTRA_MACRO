@@ -982,7 +982,7 @@ final class LockServer {
                     var o = Spotlight.shared.status(); o["ok"] = true; return (o, 200)
                 }
             } else { r = AXApi.handle(method, path, j) }
-            let d = (try? JSONSerialization.data(withJSONObject: r.0)) ?? Data("{}".utf8)
+            let d = JSONSafe.data(r.0)      // v57: never JSONSerialization straight: an infinite number aborts the app
             let phrase = [200: "OK", 403: "Forbidden", 404: "Not Found", 408: "Request Timeout", 409: "Conflict"][r.1] ?? "Error"
             let h = "HTTP/1.1 \(r.1) \(phrase)\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
             c.send(content: Data(h.utf8) + d, completion: .contentProcessed { _ in c.cancel() })
@@ -1076,7 +1076,7 @@ final class LockServer {
             default: code = 404; out = ["error": "no such route"]
             }
         }
-        let d = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8)
+        let d = JSONSafe.data(out)
         let h = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Not Found")\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
         c.send(content: Data(h.utf8) + d, completion: .contentProcessed { _ in c.cancel() })
     }

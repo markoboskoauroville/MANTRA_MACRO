@@ -320,3 +320,11 @@ didSets of state, pausedAt and tutorial. POST /lock {tutorial: true}; GUARD_TUTO
 Test: `python3 tests/test_tutorial.py` (about 20 s, safe with chats open: its only foreign key is Ctrl-D, never replayed).
 Installed 22.12.2026 by the app's own updater; v54 kept in ~/Backups/MACRO_RECORDER_v54_2026-12-22.
 Open: `Send "{Alt down}"` + Click does not reach Blender as Alt+click (found by Q138 on v54, tested once).
+
+## v57 (23.12.2026): an infinite frame no longer takes the app down
+Found by Q36: v56 went down on `macro ax-tree` of a filled Mac Cleaner list. Cause, from the system log (07:31:05, SIGABRT):
+NSInvalidArgumentException "Invalid number value (infinite) in JSON write" in LockServer.answer; `try?` does not catch an
+Objective-C exception. No crash report was written because ReportCrash could not reach osanalyticshelper on this Mac: look in
+`/usr/bin/log show` for the process, not in DiagnosticReports. Fix: app/JSONSafe.swift encodes every /ax and general HTTP answer
+(infinite or NaN = null); AXApi.frame returns nil for a frame that is not finite, so the element comes without "frame".
+Tests: tests/JSONSafeTests.swift (workflow), `python3 tests/test_ax_infinite.py [--app "<app>"]` (live, macro-recorder lease).
