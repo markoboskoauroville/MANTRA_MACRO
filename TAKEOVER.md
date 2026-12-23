@@ -328,3 +328,4 @@ Objective-C exception. No crash report was written because ReportCrash could not
 `/usr/bin/log show` for the process, not in DiagnosticReports. Fix: app/JSONSafe.swift encodes every /ax and general HTTP answer
 (infinite or NaN = null); AXApi.frame returns nil for a frame that is not finite, so the element comes without "frame".
 Tests: tests/JSONSafeTests.swift (workflow), `python3 tests/test_ax_infinite.py [--app "<app>"]` (live, macro-recorder lease).
+Installed 23.12.2026 by hand from the release; v56 kept in ~/Backups/MACRO_RECORDER_v56_2026-12-23. Live: own window 3 of 3, Mac Cleaner v3 System Junk list (18 GB, 219 elements) 3 of 3, same pid. On a very busy Mac (load 120) a tree can stop at its 10 s limit and says "truncated".
