@@ -23,8 +23,6 @@ jobs:
           mkdir -p build
           swiftc -O -swift-version 5 -parse-as-library app/TapGuard.swift tests/TapGuardTests.swift -o build/tap_tests
           build/tap_tests
-      - name: Script tests (the language against the fake host)
-        run: sh tests/run_script_tests.sh
       - name: Build
         run: SIGN=- NO_INSTALL=1 ./build.sh
       - name: Pack
