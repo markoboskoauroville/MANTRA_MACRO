@@ -1,5 +1,7 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v56 (23.12.2026), installed.** `{Ctrl down}`/`{LWin down}` post real key events with left/right bits. First user: macros/F1 Wispr hands-free.ahk (key F1, only while Wispr Flow runs and Vox does not); live test passed, also after a restart. "F1 Claude dictation" moved to ctrl+alt+f1 (off). Script tests do not compile (queued).
+
 ## v54 (22.12.2026): Send {F-key} carries the fn flag
 A real keyboard sends F1...F20 with the fn flag and F-key shortcuts fire only with it; until v53 `Send "{F3}"` posted none.
 One place: `KeyMap.keyFlags` (app/Keys.swift), used by `MacHost.keyEvent`. Test on screen:
