@@ -132,7 +132,7 @@ print("emergency:", s.get("emergency", "macro release-all"))'
     r=$(curl -s -m 2 -X POST -H 'Content-Type: application/json' -d '{"why":"release-all"}' http://127.0.0.1:8829/release-all 2>/dev/null)
     case "$r" in *'"released":true'*) echo "released: the lock is off and every macro that uses the keyboard or mouse stopped"; exit 0 ;; esac
     echo "Macro Recorder did not answer in 2 s: killing it (the OS drops its event tap with it)" >&2
-    pkill -9 -x MacroRecorder; sleep 1; open -g -a "Macro Recorder (Mantra)"; echo "released (Macro Recorder killed and started again)"; exit 0 ;;
+    pkill -9 -x MacroRecorder; sleep 1; open -g "/Applications/Macro Recorder (Mantra).app"; echo "released (Macro Recorder killed and started again)"; exit 0 ;;
 esac
 # v51 (13.12.2026): accessibility first. Every ax-* verb but the four old inbox ones (ax-read, ax-press, ax-quit,
 # ax-focus-end) and `spotlight` go to the HTTP API through tools/macro_ax.py (docs/AX_API.md)
