@@ -408,3 +408,8 @@ Chrome's own full-screen Spaces (only the throwaway window).
   panels are left out of captures (sharingType none): POST /spotlight {"capture": true} first, or a "not dark" test proves nothing.
 - 22.12.2026: a GitHub build that fails after 15 min with no steps was never given a Mac runner (annotation "not acquired by Runner"):
   `gh run rerun <id>`, nothing to fix in the code.
+
+## v56: a held modifier must be a real key event (23.12.2026)
+`{Ctrl down}` only remembered the modifier and posted nothing, so `Send "{LWin down}{LCtrl down}..."` reached no app.
+Wispr Flow (hands-free = Command+Control) also needs the left-key bits in the flags (0x8 Command, 0x1 Control) and a
+HID-state source: measured by the microphone turning on. A script releases what it still holds when it ends.

@@ -77,6 +77,11 @@ enum KeyMap {
     /// hot keys) fire only with it. Our posts carry MACRO_MARK, so the recorder's own Fn + F1/F2 replacements never see them.
     static func keyFlags(_ code: CGKeyCode, _ mods: [String]) -> CGEventFlags {
         var f = flags(mods)
+        // v56: a real keyboard also says WHICH modifier key is down (left ⌃ 0x1, ⇧ 0x2, ⌘ 0x8, ⌥ 0x20);
+        // Wispr Flow ignores a chord without these bits
+        for (m, bit) in [("ctrl", 0x1), ("shift", 0x2), ("cmd", 0x8), ("alt", 0x20)] as [(String, UInt64)] where mods.contains(m) {
+            f.insert(CGEventFlags(rawValue: bit))
+        }
         if let name = names[Int(code)], name.hasPrefix("f"), let n = Int(name.dropFirst()), (1...20).contains(n) { f.insert(.maskSecondaryFn) }
         return f
     }

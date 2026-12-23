@@ -970,6 +970,8 @@ enum Script {
         let I = Interp(host: host, speed: speed)
         // functions are known before the first line runs, wherever they are written
         for st in prog.body where st.type == "func" { I.funcs[st.name.lowercased()] = st }
+        // v56: a script that ends (or stops, or fails) with a modifier down lets it go: never a stuck key
+        defer { for m in I.held.sorted() { I.held.remove(m); try? host.keyDownUp(m, false, I.heldMods()) } }
         do {
             try I.execBlock(prog, I.newScope(nil, false))
             return (true, nil, nil)
@@ -1549,9 +1551,11 @@ enum Script {
                         }
                     } else { try host.type(act.text) }
                 case "down", "up":
+                    // v56: a modifier is a real key too (LESSONS): held, and pressed, for apps that watch the keys themselves
                     if MODNAMES.contains(act.key) {
                         if act.kind == "down" { held.insert(act.key) } else { held.remove(act.key) }
-                    } else { try host.keyDownUp(act.key, act.kind == "down", heldMods()) }
+                    }
+                    try host.keyDownUp(act.key, act.kind == "down", heldMods())
                 case "wheel": try host.wheel(act.dir, act.times, mergeMods(act.mods))
                 case "click": try host.click(act.button, act.x, act.y, act.times, mergeMods(act.mods))
                 default: break
