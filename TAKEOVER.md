@@ -1,5 +1,7 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v58 (23.12.2026), installed.** Alt+click reaches Blender: held `{Alt down}` + Click (since v56) and `Send "!{Click x y}"` (v58; modifier + wheel uses the same code, not tested). Test: `guard run -- python3 tests/test_alt_click.py` (own Blender window, takes the mouse; macro-recorder lease).
+
 **v56 (23.12.2026), installed.** `{Ctrl down}`/`{LWin down}` post real key events with left/right bits. First user: macros/F1 Wispr hands-free.ahk (key F1, only while Wispr Flow runs and Vox does not); live test passed, also after a restart. "F1 Claude dictation" moved to ctrl+alt+f1 (off). Script tests do not compile (queued).
 
 ## v54 (22.12.2026): Send {F-key} carries the fn flag
@@ -319,7 +321,7 @@ didSets of state, pausedAt and tutorial. POST /lock {tutorial: true}; GUARD_TUTO
 /status: look, looks, ring. /spotlight is refused during it. The dark spotlight is unchanged and the default.
 Test: `python3 tests/test_tutorial.py` (about 20 s, safe with chats open: its only foreign key is Ctrl-D, never replayed).
 Installed 22.12.2026 by the app's own updater; v54 kept in ~/Backups/MACRO_RECORDER_v54_2026-12-22.
-Open: `Send "{Alt down}"` + Click does not reach Blender as Alt+click (found by Q138 on v54, tested once).
+Alt+click in Blender (found on v54): closed by v56 (held form) and v58 (`!{Click}`), see the top.
 
 ## v57 (23.12.2026): an infinite frame no longer takes the app down
 Found by Q36: v56 went down on `macro ax-tree` of a filled Mac Cleaner list. Cause, from the system log (07:31:05, SIGABRT):
