@@ -38,6 +38,8 @@ one lease never renewed, 300 s ceiling. The lock never engages on the lock scree
     guard release-all                               FAILSAFE: everything released, even a wedged lock (kills and restarts
                                                     Macro Recorder if it does not answer in 2 s)
     guard status | last | log [N] | wait-idle [S]   read only
+  HE DICTATES (VG3, 25.12.2026): a guard does not begin while Vox records or writes; it waits until the text is written, at most 120 s
+  (GUARD_VOX_MAX=N; GUARD_VOX=0 = no wait, only for tests of Vox itself). A step inside a held guard never waits.
   WHERE MARKO IS: check where Marko is at start and before every action; a miss = stop. (22.12.2026, MACRO_SKILLS tools/where.py; `macro expect --help`): --expect "app=DaVinci Resolve; page=color;
   window=Koncert" (or once per session: macro expect "..."): checked before the guard is taken, at every step, after the
   command, and app + page while it runs. Not so = nothing is done (or the command is stopped), exit 7, "expected X, found Y".
@@ -60,6 +62,9 @@ IDLE_S = float(os.environ.get('GUARD_IDLE', '1.5'))
 IDLE_MAX_S = float(os.environ.get('GUARD_IDLE_MAX', '6'))
 QUEUE_MAX_S = float(os.environ.get('GUARD_QUEUE_MAX', '180'))
 LEASE_IDLE_S = float(os.environ.get('GUARD_LEASE_IDLE', '4'))     # v34: the app drops the lease after this long idle
+VOX_URL = os.environ.get('GUARD_VOX_URL', 'http://127.0.0.1:8865')
+VOX_MAX_S = float(os.environ.get('GUARD_VOX_MAX', '120'))         # longest wait for a take: see wait_vox
+VOX_CALM_S = 1.0                                                  # Vox says idle a moment BEFORE it pastes: idle this long = written
 PING_S = 1.0                                                      # held() / run ping this often while their work runs
 APP = 'Macro Recorder (Mantra)'
 
@@ -181,6 +186,51 @@ def wait_idle(need=IDLE_S, most=IDLE_MAX_S):
         time.sleep(max(0.1, min(0.4, need - i)))
 
 
+def vox_state():
+    """what Vox to Txt (Mantra) does now: idle, recording, paused, writing, fixing; '' = not running; None = no answer in time"""
+    try:
+        with urllib.request.urlopen(VOX_URL + '/debug/state', timeout=0.7) as r:
+            return str(json.loads(r.read()).get('state') or '')
+    except Exception as e:
+        late = isinstance(e, TimeoutError) or isinstance(getattr(e, 'reason', None), TimeoutError)
+        return None if late else ''
+
+
+def wait_vox(most=None, quiet=False):
+    """VG3 (Marko, 24.12.2026: "I am voice typing, and suddenly Claude takes my screen with macro recorder"): idle hands are not
+    an idle man. A guard does not begin while Vox records or writes. Returns the seconds waited, None = given up (not asked again).
+    The limit, 120 s, is measured (25.12.2026): 392 real takes, key to text: middle 14 s, 99 % 72 s, longest 98 s; the one recording
+    over it (340 s) was a forgotten one he stopped with X. Past the limit the guard begins, and Vox (v123 on) keeps the text until it ends.
+    Vox idle or not running costs one local question. Vox hanging: three questions, then on. GUARD_VOX=0: no wait."""
+    if os.environ.get('GUARD_VOX') == '0':
+        return 0.0
+    most = VOX_MAX_S if most is None else most
+    start, calm, late, waited = time.time(), None, 0, False
+    while True:
+        s, t = vox_state(), time.time()
+        late = late + 1 if s is None else 0
+        if late >= 3:
+            return None
+        if s == '':
+            break
+        if s == 'idle':
+            if not waited:
+                break
+            calm = calm or t
+            if t - calm >= VOX_CALM_S:
+                break
+        else:
+            calm = None
+            if s and not waited:
+                waited = True
+                _say('waiting: Vox is %s (at most %d s)' % (s, most), quiet)
+        if t - start >= most:
+            _say('Vox is still not idle after %d s: the guard begins, his text waits in Vox' % most, quiet)
+            return None
+        time.sleep(0.15)
+    return time.time() - start
+
+
 # ---- one owner of the lock (Dispatcher (Mantra), 7.12.2026) ----------------------------------------------------------
 # Before the guard is taken, the Dispatcher's `keyboard` lease is asked for (127.0.0.1:8842), so a worker of another
 # session that holds the keyboard (a long keystroke step) is waited for, in its first-come queue, instead of two
@@ -278,7 +328,10 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     bad = _place(what, o, 'before')                    # before the screen goes dark and before his app is left
     if bad:
         raise Misplaced(bad)
+    vox_left = VOX_MAX_S
     if not mine:
+        w = wait_vox(quiet=quiet)
+        vox_left = 0 if w is None else vox_left - w    # before the keyboard lease: nobody else waits for his take
         _keyboard_lease(o, pid, what, quiet)
         wait_idle()
     end = time.time() + QUEUE_MAX_S
@@ -301,6 +354,9 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     if os.environ.get('GUARD_ESTIMATE'):
         body['estimate'] = float(os.environ['GUARD_ESTIMATE'])
     while True:
+        if not mine and vox_left > 0:                  # a take begun meanwhile; the keyboard lease lives 90 s, so 80 at most
+            w = wait_vox(min(80, vox_left), quiet)
+            vox_left = 0 if w is None else vox_left - w
         if not mine:                                   # he may have moved while his still moment or the queue was waited for
             bad = _place(what, o, 'before')
             if bad:

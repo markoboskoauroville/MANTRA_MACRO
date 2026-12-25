@@ -1,5 +1,7 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**tools/guard.py, 25.12.2026 (VG3, no new app version).** A guard does not begin while Vox records or writes: `wait_vox` asks 127.0.0.1:8865/debug/state, wants 1 s of idle after a take, waits 120 s at most (measured: longest of 392 takes 98 s), then begins. GUARD_VOX=0 = no wait, only for tests of Vox itself. Vox not running costs nothing. Test: `python3 tests/test_vox_wait.py` (fake servers, 15 s).
+
 **v58 (23.12.2026), installed.** Alt+click reaches Blender: held `{Alt down}` + Click (since v56) and `Send "!{Click x y}"` (v58; modifier + wheel uses the same code, not tested). Test: `guard run -- python3 tests/test_alt_click.py` (own Blender window, takes the mouse; macro-recorder lease).
 
 **v56 (23.12.2026), installed.** `{Ctrl down}`/`{LWin down}` post real key events with left/right bits. First user: macros/F1 Wispr hands-free.ahk (key F1, only while Wispr Flow runs and Vox does not); live test passed, also after a restart. "F1 Claude dictation" moved to ctrl+alt+f1 (off). Script tests do not compile (queued).

@@ -417,3 +417,8 @@ HID-state source: measured by the microphone turning on. A script releases what 
 ## v58: a modifier on a click must be pressed as a key too (23.12.2026)
 `Send "!{Click x y}"` set only the Alt flag on the mouse event; Blender takes modifiers from the key events and saw a plain
 click. Now it presses the key around the click or wheel. Proof: tests/test_alt_click.py (own Blender window, event.alt).
+
+## guard.py: idle hands are not an idle man (25.12.2026, VG3)
+The guard waited only for still hands, so it began while he spoke. It asks Vox now. Two traps: Vox says idle a moment BEFORE it
+pastes (so 1 s of unbroken idle is wanted after a take), and a wait that was given up must not be asked again after the queue
+(a hung Vox was waited for twice until the test caught it).
