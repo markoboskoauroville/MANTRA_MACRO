@@ -1,5 +1,11 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v70 (27.12.2026): the menu-bar icon is always the dots grid.** `AppDelegate.ICON`, one shape in every state; the colour alone tells it: orange = KEYPAD
+on or a macro runs, gray = off or paused, red = recording. The item is the icon + 8 px (macOS makes that 27 px), never another width. No words beside it: the
+state, the last message and the keys of KEYPAD are the first line of the menu (`statusWords`) and in the card under the pointer (`Overlay` only keeps the
+text now). This replaces the ring / 123 of v69 and `Overlay.WIDTH` of v67 below. GET /ui: menu_icon, menu_colour, menu_icon_width, menu_title, menu_status.
+Test: `python3 tests/test_menu_icon.py [folder for pictures]` (the installed app, six states, lease macro-recorder).
+
 **v69 (27.12.2026): KEYPAD has two sets of keys, NUMPAD | NUMBER ROW.** `keypadKeys` in RecorderView, gray and still while KEYPAD is off (nothing in the
 row moves); settings.json `keypadKeys` = numpad or row. `Engine.padsTaken()` says which key codes the tap takes: NUMPAD = the keys of the block that
 hold a macro (as v60), NUMBER ROW = all ten digits, also empty ones (they say so), only bare: shift, cmd and the rest pass. An empty digit that is a

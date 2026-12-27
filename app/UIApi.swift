@@ -17,7 +17,7 @@
 //                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //   POST /ui/keypad-keys {keys: numpad|row}, /ui/keypad-event {code, mods}   v69: which keys KEYPAD takes; a made-up key for tests;
-//                                      GET /ui: keypad_keys, menu_icon
+//                                      GET /ui: keypad_keys, menu_icon, menu_colour, menu_icon_width, menu_title, menu_status (v70)
 //                                      POST /ui/load {macro}: a stored macro into the player
 //   POST /ui/tab {tab}                 v66: macro or library; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
 //   GET /ui/quick                      v64: the 16 keypad keys: key, name, empty, live (false = the key's own copy, its macro is deleted)
@@ -165,7 +165,8 @@ enum UIApi {
                      "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved, "save_state": UIBridge.shared.saveState,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
-                     "keypad_alone": e.settings.keypadAlone, "keypad_keys": e.settings.keypadKeys, "menu_icon": d.iconName, "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
+                     "keypad_alone": e.settings.keypadAlone, "keypad_keys": e.settings.keypadKeys, "menu_icon": AppDelegate.ICON, "menu_colour": d.iconColour == .systemRed ? "red" : d.iconColour == ONC ? "#e9853b" : "#a5998a",
+                     "menu_icon_width": Double(d.statusItem?.button?.image?.size.width ?? 0), "menu_title": d.statusItem?.button?.title ?? "", "menu_status": d.wordsItem?.title ?? "", "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)
         default:
             return (["error": "no such route"], 404)

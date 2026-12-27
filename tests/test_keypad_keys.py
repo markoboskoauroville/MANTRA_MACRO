@@ -35,14 +35,14 @@ def keys():
             check(event(ROW5) is True and ran(2), 'NUMBER ROW: an empty digit does not type either, and runs nothing')
             check(event(ROW7, ['shift']) is False and event(ROW7, ['cmd']) is False and ran(2), 'NUMBER ROW: the signs over the digits and the shortcuts stay')
             check(event(0) is False, 'NUMBER ROW: a letter types')
-            check(icon('123.rectangle.fill'), f"NUMBER ROW: its own menu-bar icon ({call('/ui').get('menu_icon')})")
+            check(icon('circle.grid.3x3.fill'), f"NUMBER ROW: the same menu-bar icon, the dots (v70) ({call('/ui').get('menu_icon')})")
             typed = tail.press(ROW7, False); check(not typed and ran(3), f'NUMBER ROW, a real key event: digit 7 ran ({t.lines()}), typed {typed}')
             typed = tail.press(PAD7, True); check(typed and ran(3), f'NUMBER ROW, a real key event: keypad 7 typed {typed}')
             macro('quick', 'press', '7', 'row'); check(ran(4), f'the chord still runs it ({t.lines()})')
             check(call('/ui/keypad-keys', {'keys': 'nonsense'}).get('ok') is False and stored() == 'row', 'a wrong word changes nothing')
             call('/ui/keypad-alone', {'on': False})
             check(event(ROW7) is False and event(PAD7) is False and ran(4), 'KEYPAD off: both type')
-            check(icon('record.circle') and stored() == 'row', 'KEYPAD off: the plain icon, the choice is remembered')
+            check(icon('circle.grid.3x3.fill') and stored() == 'row', 'KEYPAD off: the same icon, the choice is remembered')
         finally:
             call('/ui/keypad-keys', {'keys': ui['keypad_keys']}); call('/ui/keypad-alone', {'on': ui['keypad_alone']})
 def restart():

@@ -451,3 +451,7 @@ text. And while a key is waited for, all hot keys are off: every way out (taken,
 ## v69: a language file that grew into the app (27.12.2026, MU3)
 tests/run_script_tests.sh compiled Script.swift alone and broke when the script reached AXApi, PageCapture and FnRow. It links to the whole app as a module
 now, like the other suites. And a window test with a fixed wait of 0.12 s fails on a loaded Mac (load 98): a step that opens a dialog waits longer.
+
+## v70: a shape he likes is not a place for a state (27.12.2026, MB1)
+v69 changed the menu-bar icon's shape with the mode; with KEYPAD off his dots became a ring and he read it as a broken icon. State = colour, mode = words in
+the card and the menu. And a test of something the app refreshes twice a second waits for everything it reads, not only for the colour, which may have been right already.

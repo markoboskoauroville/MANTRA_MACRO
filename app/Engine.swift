@@ -1450,42 +1450,23 @@ final class Overlay {
     }
     // v15 (Marko, 3.11.2026: "reprogram the Macro Recorder to write its messages and statuses on the menu bar, not on
     // the nose of the user"): every word goes beside the menu bar icon (a coloured dot and the text), nothing on screen
-    weak var item: NSStatusItem?                      // set by App.menuBarIcon
+    // v70 (27.12.2026): not beside the icon any more: whole in the card under the pointer and in the first line of the menu (App.statusWords)
     var text = "", busy = false
-    func render() {
-        guard let b = item?.button else { return }
-        var t = text.count > 60 ? String(text.prefix(59)) + "…" : text
-        // v29: while paused the menu bar always says so, in orange, before anything else it shows
-        let paused = PauseGate.shared.paused
-        if paused { t = t.isEmpty ? "PAUSED" : "PAUSED · " + t }
-        // v67: one width, idle or not (no-breathing.md): a longer text is cut with … inside it, the whole text is in the card under the pointer
-        if item?.length != Self.WIDTH { item?.length = Self.WIDTH }
-        b.imagePosition = .imageLeading; b.alignment = .left
-        if t.isEmpty && !busy { b.attributedTitle = NSAttributedString(string: " "); return }
-        let s = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: paused ? ORANGEC : dotColour, .font: NSFont.systemFont(ofSize: 8)])
-        s.append(NSAttributedString(string: t + (busy ? (t.isEmpty ? "working…" : " …") : ""),
-                                    attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))
-        let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; cut.alignment = .left
-        s.addAttribute(.paragraphStyle, value: cut, range: NSRange(location: 0, length: s.length))
-        b.attributedTitle = s
-    }
-    var dotColour: NSColor = .white
-    static let WIDTH: CGFloat = 88                    // v67: the icon and the word PAUSED whole
     func show(_ t: String, _ c: NSColor, for secs: Double? = nil, after: (() -> Void)? = nil) {
-        text = t; dotColour = c; render()
+        text = t
         hide?.cancel(); hide = nil
         if let s = secs {
             let job = DispatchWorkItem { [weak self] in
-                if let a = after { a() } else { self?.text = ""; self?.render() }
+                if let a = after { a() } else { self?.text = "" }
             }
             hide = job; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: job)
         }
     }
-    func off() { hide?.cancel(); hide = nil; text = ""; render() }
+    func off() { hide?.cancel(); hide = nil; text = "" }
     // reference counted, so a ClickImage that looks again and again keeps one steady "…" in the menu bar
-    func spinStart() { depth += 1; if depth == 1 { busy = true; render() } }
-    func spinEnd() { depth = max(0, depth - 1); if depth == 0 { busy = false; render() } }
-    func spinKill() { depth = 0; busy = false; render() }
+    func spinStart() { depth += 1; if depth == 1 { busy = true } }
+    func spinEnd() { depth = max(0, depth - 1); if depth == 0 { busy = false } }
+    func spinKill() { depth = 0; busy = false }
 }
 
 final class SpinnerView: NSView {

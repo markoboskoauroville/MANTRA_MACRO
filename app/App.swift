@@ -53,10 +53,12 @@
 // v68 (27.12.2026, Marko: "Each macro listed there has action buttons: Open ... Run ... Hotkey ... Delete"): four buttons in every row of the
 // LIBRARY (Library.swift); any key of the keyboard can be a macro's key; a deleted macro stays in the recorded list.
 // v69 (27.12.2026, Marko: "Is it numeric keypad, or above the letters?"): NUMPAD | NUMBER ROW beside KEYPAD; in NUMBER ROW the ten digits do not type.
+// v70 (27.12.2026, Marko: "you broke my old icon for macro recorder ... just remove padding around it"): the menu-bar icon is the dots grid in every
+// state, its colour alone tells the state; the item is as wide as the icon; the words stand in the card and in the first line of the menu.
 import AppKit
 import SwiftUI
 
-let VERSION = 69
+let VERSION = 70
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -129,7 +131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let p = Permissions.state(), k = "\(p.access)\(p.input)\(p.screen)"
             if k != self?.lastPerm { self?.lastPerm = k; self?.e.changed() }
         }
-        Overlay.shared.render()                  // v29: PAUSED shows at once when it was paused before the restart
         Updater.onStatus = { UIBridge.shared.updateStatus = $0 }
         Updater.mayRestart = { Updater.holdBack == nil }
         Updater.checkAtStart()                   // v60: a newer Latest release is installed with no question
@@ -137,21 +138,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // v7 (31.10.2026, released on its own, no longer opened from the star): an icon in the menu bar, red while it
     // records, orange while it plays or KEYPAD ALONE is on, else gray (v64), with the window, record, play and quit
     var iconColour: NSColor = IDLEC
-    /// v60: the ring; the dots of a keypad while KEYPAD is on; v69: 123 while it holds the number row, whose digits do not type
-    var iconName = "record.circle"
-    static func coloredIcon(_ c: NSColor, _ name: String = "record.circle") -> NSImage? {
-        let base = NSImage(systemSymbolName: name, accessibilityDescription: "Macro Recorder")
+    /// v70: always the dots of a keypad, never another shape (v60 and v69 changed it with the mode); the colour tells the state
+    static let ICON = "circle.grid.3x3.fill"
+    static func coloredIcon(_ c: NSColor) -> NSImage? {
+        let base = NSImage(systemSymbolName: ICON, accessibilityDescription: "Macro Recorder")
         guard let img = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
         img.isTemplate = false
         return img
     }
     func menuBarIcon() {
         let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        si.length = Overlay.WIDTH                // v67: never another width
-        si.button?.image = Self.coloredIcon(IDLEC)
-        si.button?.imagePosition = .imageLeading
-        si.button?.title = ""                    // v52: icon only, no pipes
+        let icon = Self.coloredIcon(IDLEC)
+        si.length = ceil(icon?.size.width ?? 17) + 8      // v70: the icon and 4 px at each side (macOS adds 1), never another width
+        si.button?.image = icon
+        si.button?.imagePosition = .imageOnly    // v52: icon only, no pipes; v70: no words either
+        si.button?.title = ""
         let m = NSMenu()
+        let wi = NSMenuItem(title: statusWords(), action: nil, keyEquivalent: "")      // v70: the words that stood beside the icon
+        wi.isEnabled = false; m.addItem(wi); m.addItem(.separator()); wordsItem = wi
         m.addItem(withTitle: "Open Macro Recorder", action: #selector(openFromMenu), keyEquivalent: "").target = self
         // v41: the Dashboard: everything that is armed or running, with PLAY PAUSE STOP; the title says how many are active
         let di = NSMenuItem(title: Dashboard.shared.menuTitle(), action: #selector(openDashboard), keyEquivalent: "")
@@ -178,22 +182,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         "Pauses this session: \(PauseGate.shared.pauses)" + (paused ? " (by " + PauseGate.shared.by + ")" : ""),
                         "Last message: " + (Overlay.shared.text.isEmpty ? "none" : Overlay.shared.text)])
         }
-        Overlay.shared.item = si                 // v15: the messages go beside this icon, not on the screen
-        Overlay.shared.render()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let s = self, let b = s.statusItem?.button else { return }
             let paused = PauseGate.shared.paused
-            // v64: orange = on (a macro runs, or KEYPAD ALONE is on), gray = off (nothing on, or all paused: the word PAUSED stands beside it)
+            // v64: orange = on (a macro runs, or KEYPAD ALONE is on), gray = off (nothing on, or all paused: the card and the menu say PAUSED)
             let pad = s.e.settings.keypadAlone
             let ic: NSColor = s.e.recording ? .systemRed : !paused && (s.e.playing || pad) ? ONC : IDLEC
-            let sign = !pad ? "record.circle" : s.e.settings.keypadRow ? "123.rectangle.fill" : "circle.grid.3x3.fill"
-            if s.iconColour != ic || s.iconName != sign { s.iconColour = ic; s.iconName = sign; b.image = Self.coloredIcon(ic, sign) }
+            if s.iconColour != ic { s.iconColour = ic; b.image = Self.coloredIcon(ic) }
+            let words = s.statusWords()
+            if s.wordsItem?.title != words { s.wordsItem?.title = words }
             if s.aloneItem?.state != (pad ? .on : .off) { s.aloneItem?.state = pad ? .on : .off }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"
             if s.pauseItem?.title != title { s.pauseItem?.title = title }
             let dt = Dashboard.shared.menuTitle()
             if s.dashItem?.title != dt { s.dashItem?.title = dt }
         }
+    }
+    var wordsItem: NSMenuItem?
+    /// v70: the first line of the menu: the state, the last message, the keys KEYPAD holds
+    func statusWords() -> String {
+        let o = Overlay.shared, s = e.settings
+        let state = PauseGate.shared.paused ? "PAUSED" : e.recording ? "recording" : e.playing ? "running" : "idle"
+        let said = o.text.isEmpty ? (o.busy ? "working…" : "") : o.text
+        return [state, said, "KEYPAD " + (!s.keypadAlone ? "off" : s.keypadRow ? "NUMBER ROW" : "NUMPAD")].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     @objc func openFromMenu() { show() }
     var dashItem: NSMenuItem?

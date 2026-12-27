@@ -105,7 +105,7 @@ Then let people use it. It is not part of the Start menu anymore. It is now rele
   notarized), the keys, privacy, the donation bowl (Revolut), the visit counter, the Speechify line.
 - **Installer:** `tools/make_dmg.sh` → `build/MantraMacroRecorder-<v>.dmg`: the app (Apple Silicon + Intel), a shortcut to
   Applications, "Read me first.txt", the app's icon on the volume.
-- **App:** an icon in the menu bar (red while recording, green while playing) with open, record, play, the website, quit;
+- **App:** a dots icon in the menu bar (red while recording, orange while playing or while KEYPAD is on, else gray) with open, record, play, the website, quit;
   the version link opens the website. The star's row is gone (STAR_SWIFT rows.json).
 
 ## RECALIBRATE: the clicks follow the window (v8, 1.11.2026)
@@ -179,7 +179,7 @@ Every one of these is changed from the settings page. The two slot chords are se
 (⌃ ⌥ ⇧ ⌘, tick the ones you want); they must differ and each must hold at least one. A key already
 in use is refused, never bound twice. "Back to the default keys" puts all of this back.
 
-The David star in the menu bar turns red while recording and green while playing.
+The dots icon in the menu bar turns red while recording and orange while playing (v70).
 
 Note that ⌥ with a digit normally types a symbol (¡ ™ £ …). While the recorder runs, those ten
 chords are its; untick it, or move loading to another chord, and they type again.

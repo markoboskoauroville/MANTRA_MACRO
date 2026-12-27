@@ -18,7 +18,7 @@ Macro Recorder (Mantra) $V  —  https://mantramacrorecorder.pages.dev
 3. Allow what it asks for, each in System Settings > Privacy & Security:
    Accessibility (to play clicks and keys), Input Monitoring (to record them), Screen Recording (to find a button by
    its picture). The app's PERMISSIONS panel shows each one and opens the right page.
-4. The red-ring icon in the menu bar opens it. Control+Option+Command+R records, Control+Option+Command+P plays.
+4. The dots icon in the menu bar opens it. Control+Option+Command+R records, Control+Option+Command+P plays.
 
 Macros are plain AutoHotkey v2 scripts in ~/.mantra_macro/macros. The language is in the app (DOCS).
 Free to use. If it helps you, put something in the bowl on the website.

@@ -59,7 +59,6 @@ final class PauseGate {
             InputLock.shared.resumeLock()
             NSLog("[pause] resumed by %@", who)
         }
-        Overlay.shared.render()
         Engine.shared.changed()
         if !on { Engine.shared.resumeQueued() }
     }
