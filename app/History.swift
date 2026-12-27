@@ -120,7 +120,7 @@ extension Engine {
         guard let r = history[id] else { return "no such row" }
         if recording { stopRecording() }
         if let m = r.macro, Macros.exists(m) { return loadMacro(m, quiet: true) ? nil : "cannot read " + m }
-        current = nil; text = r.text; _ = writeText(LAST_AHK, r.text)
+        current = nil; quickOpen = nil; text = r.text; _ = writeText(LAST_AHK, r.text)
         settings.current = nil; settings.historyRow = id; settings.save()
         changed(); return nil
     }

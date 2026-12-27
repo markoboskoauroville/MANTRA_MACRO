@@ -235,7 +235,7 @@ final class Dashboard {
             }
             watch.changed(n)
             changedAt[id] = Date(); note(action, row, id, by, action == "play" ? "WATCHING" : action == "pause" ? "PAUSED" : "STOPPED")
-            e.say("visual trigger \(action == "play" ? "on" : action == "pause" ? "paused" : "OFF"): " + n, action == "play" ? GREENC : GREYC, 2)
+            e.say("visual trigger \(action == "play" ? "on" : action == "pause" ? "paused" : "OFF"): " + n, action == "play" ? ONC : IDLEC, 2)
             e.changed(); return ok
         }
         if id.hasPrefix("hk:") {

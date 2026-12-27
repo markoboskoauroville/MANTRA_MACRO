@@ -10,7 +10,8 @@ extension Color {
     static let slate = Color(red: 0x23/255, green: 0x30/255, blue: 0x3D/255)
     static let sand = Color(red: 0xF2/255, green: 0xDD/255, blue: 0xB4/255)
     static let amber = Color(red: 0xE8/255, green: 0xA3/255, blue: 0x3D/255)
-    static let on = Color(red: 0x33/255, green: 0xD1/255, blue: 0x7A/255)
+    static let on = Color(red: 0xE9/255, green: 0x85/255, blue: 0x3B/255)          // v64: on is orange, the kit's copper
+    static let idle = Color(red: 0xA5/255, green: 0x99/255, blue: 0x8A/255)        // v64: a switch that is off, the kit's gray
     static let off = Color(red: 0x7A/255, green: 0x80/255, blue: 0x87/255)
     static let rec = Color(red: 1, green: 0x3B/255, blue: 0x30/255)
 }

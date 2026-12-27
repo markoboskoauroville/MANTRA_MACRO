@@ -314,7 +314,8 @@ struct MainView: View {
             code.locked = e.settings.editorLocked
             code.changed = {
                 // v63: an unsaved recording has nothing to save: its History row takes every change
-                if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else { dirty = true }
+                if !previewing, let k = e.quickOpen, e.quickEdited(k, code.text) {}          // v64: a quick key's own copy: the key has it at once
+                else if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else { dirty = true }
                 if !applying && actionEditorOpen { closeEditor() }          // he types in the text: a dialog over an older line goes
             }
             code.caretMoved = {
@@ -390,7 +391,7 @@ struct MainView: View {
             if !Permissions.state().all {
                 toolbarButton("Permissions") { Permissions.openMissing() }.foregroundColor(.amber)
             }
-            toolbarButton(e.settings.onTop ? "Top on" : "Top") {
+            toolbarButton("Top", color: e.settings.onTop ? .on : .idle) {
                 e.settings.onTop.toggle(); e.settings.save()
                 NSApp.windows.first { $0.title == APP_NAME }?.level = e.settings.onTop ? .floating : .normal
                 e.changed()
@@ -480,14 +481,15 @@ struct MainView: View {
                 Button(learning ? "Press it now…" : "Press a key…") { e.learnKey(n) }
                     .help("the next key you press becomes this macro's key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd")
                     .accessibilityIdentifier("learn-key")
-                Toggle("AUTO-RUN", isOn: SwiftUI.Binding<Bool>(get: { auto }, set: { v in e.setAutoRun(n, v) }))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(auto ? .on : .off)
+                Button(action: { e.setAutoRun(n, !auto) }) {
+                    HStack(spacing: 6) { capsule(auto); Text("AUTO-RUN").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(auto ? .on : .idle) }
+                        .fixedSize().contentShape(Rectangle())
+                }
+                    .buttonStyle(.plain).accessibilityLabel("AUTO-RUN").accessibilityValue(auto ? "on" : "off")
                     .help("on: active whenever Macro Recorder runs (its key works from the start; a macro without a key runs once at start). Off: its key does nothing")
                     .accessibilityIdentifier("autorun")
                 Text(e.autoRunLine(n)).font(.system(size: 11, weight: auto ? .semibold : .regular))
-                    .foregroundColor(auto ? .on : .off).lineLimit(1).truncationMode(.tail)
+                    .foregroundColor(auto ? .on : .idle).lineLimit(1).truncationMode(.tail)
                     .help(e.autoRunLine(n)).accessibilityIdentifier("autorun-tag")
                 Spacer(minLength: 0)
             }
@@ -573,11 +575,11 @@ struct MainView: View {
                     }
                 }
             }.inRow("misc")
-            Spacer()
+            Spacer(minLength: 0)          // v64: the room of the pencil comes from here and from the padding of the two words
             lockButton.inRow("lock")
-            toolbarButton("Delete ⌫") { code.deleteSelection() }.inRow("delete")
-            toolbarButton("Search & replace") { showReplace = true }.inRow("replace")
-            quickMenu.inRow("quick")
+            toolbarButton("Delete ⌫", pad: 2) { code.deleteSelection() }.inRow("delete")
+            toolbarButton("Search & replace", pad: 2) { showReplace = true }.inRow("replace")
+            HStack(spacing: 2) { quickMenu.inRow("quick"); quickEditor.inRow("quick-edit") }
             keypadSwitch
         }
         .padding(.horizontal, 12).frame(height: 62)
@@ -589,7 +591,7 @@ struct MainView: View {
     private var lockButton: some View {
         Button(action: setLock) {
             Label(code.locked ? "Locked" : "Lock", systemImage: code.locked ? "lock.fill" : "lock.open").font(.system(size: 12, weight: .semibold))
-                .foregroundColor(code.locked ? .on : .white).frame(minWidth: 76, minHeight: 32)
+                .foregroundColor(code.locked ? .on : .idle).frame(minWidth: 76, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
         }
         .buttonStyle(.plain)
@@ -617,12 +619,45 @@ struct MainView: View {
             let words = on.isEmpty ? "Quick assign" : on.prefix(half).joined(separator: " ")
                 + (on.count > half ? "\n" + on.dropFirst(half).joined(separator: " ") : "")
             Label(words, systemImage: "square.grid.3x3.fill").font(.system(size: on.count > 8 ? 10 : 12, weight: .semibold))
-                .foregroundColor(e.quick.slots.isEmpty ? .white : .on).frame(minWidth: 76, minHeight: 32)
+                .foregroundColor(e.quick.slots.isEmpty ? .idle : .on).frame(minWidth: 76, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("store this macro under a key of the numeric keypad; ⌃⌥⌘ and that key run it (a digit also on the number row)")
         .accessibilityIdentifier("quick-assign")
+    }
+
+    // MARK: v64, QUICK ASSIGN EDITOR (Marko, 27.12.2026: "so I can quickly switch to that macro under that number and do manual editing")
+
+    private var quickEditor: some View {
+        Menu {
+            SwiftUI.Section("Quick Assign Editor: edit the macro under a key") {
+                ForEach(QuickKeys.KEYS, id: \.id) { k in
+                    Button(k.label + "    " + (e.quick.slots[k.id]?.name ?? "empty")) { openSlot(k.id) }.disabled(e.quick.slots[k.id] == nil)
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.pencil").font(.system(size: 13, weight: .semibold)).foregroundColor(.sand)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 26, height: 32)
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+        .help("Quick Assign Editor: pick a key of the keypad, its macro opens here for editing")
+        .accessibilityIdentifier("quick-assign-editor").accessibilityLabel("Quick Assign Editor")
+    }
+    private func openSlot(_ id: String) {
+        guard let s = e.quick.slots[id], confirmLeave("Opening " + s.name + " replaces it.") else { return }
+        if let why = e.quickEdit(id) { return tell(why) }
+        macroFieldFocused = false; showMacroBrowser = false; showHistory = false; dirty = false; previewing = false
+        reload()
+        if e.quickOpen != nil { macroName = s.name }
+        if code.locked { setLock() }
+        code.setCaret(line: 1); code.view.window?.makeFirstResponder(code.view)
+    }
+
+    /// v64: the one switch of this window, orange on, gray off
+    private func capsule(_ on: Bool) -> some View {
+        Capsule().fill(on ? Color.on : .idle).frame(width: 30, height: 16)
+            .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.ground).frame(width: 12, height: 12).padding(2) }
     }
 
     // MARK: v60, KEYPAD ALONE (Marko: "my numeric key become a hotkey trigger without any of modifier keys. So there should be a switch.")
@@ -631,9 +666,8 @@ struct MainView: View {
         let on = e.settings.keypadAlone
         return Button(action: { e.setKeypadAlone(!on) }) {
             HStack(spacing: 6) {          // v61: the word beside the switch, both on the row's middle line (Marko: "always align buttons")
-                Capsule().fill(on ? Color.on : .white).frame(width: 30, height: 16)
-                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.ground).frame(width: 12, height: 12).padding(2) }.inRow("switch")
-                Text("KEYPAD").font(.system(size: 12, weight: .semibold)).foregroundColor(on ? .on : .white).inRow("word")
+                capsule(on).inRow("switch")
+                Text("KEYPAD").font(.system(size: 12, weight: .semibold)).foregroundColor(on ? .on : .idle).inRow("word")
             }.fixedSize().frame(minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -728,7 +762,7 @@ struct MainView: View {
 
     private func tabButton(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .white)
+            Text(title).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .idle)
                 .padding(.horizontal, 10).frame(minHeight: 30).background(RoundedRectangle(cornerRadius: 5).fill(on ? Color.slate : .clear)).contentShape(Rectangle())
         }.buttonStyle(.plain).fixedSize().accessibilityIdentifier("tab-" + title.lowercased()).accessibilityValue(on ? "on" : "off")
     }
@@ -845,6 +879,7 @@ struct MainView: View {
                 Text("\(actionCount) action\(actionCount == 1 ? "" : "s")")
             }
             if shownRow != nil && !showMacroBrowser && !showHistory { Text("· kept in History") }
+            if let k = e.quickOpen, e.current == nil, !showMacroBrowser, !showHistory { Text("· the copy on quick key " + k + ", kept there") }
             if dirty && !showMacroBrowser { Text("· unsaved").foregroundColor(.amber) }
             if e.recording { Text("· recording \(e.pending ?? "")").foregroundColor(.rec) }
             if e.playing { Text("· playing \(e.playName)").foregroundColor(.on) }
@@ -1103,9 +1138,9 @@ struct MainView: View {
         }.menuStyle(.borderlessButton).fixedSize()          // v59: as wide as its word, so the row has room for Quick assign
     }
 
-    private func toolbarButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func toolbarButton(_ title: String, pad: CGFloat = 7, color: Color = .sand, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-            .fixedSize().foregroundColor(.sand).padding(.horizontal, 7).padding(.vertical, 5).contentShape(Rectangle())
+            .fixedSize().foregroundColor(color).padding(.horizontal, pad).padding(.vertical, 5).contentShape(Rectangle())
     }
 
     // MARK: CAPTURE: each one fills the fields of the dialog it is pressed in (InputCapture.swift)
@@ -1417,7 +1452,7 @@ struct MainView: View {
         shownRow = e.current == nil && e.text != nil ? e.settings.historyRow : nil
         code.load(text)                              // the same text again changes nothing: the caret and undo stay
         if !macroFieldFocused {
-            macroName = e.current ?? e.pending ?? ""
+            macroName = e.current ?? e.pending ?? e.quickOpen.flatMap { e.quick.slots[$0]?.name } ?? ""
             showMacroBrowser = false
         }
         dirty = false
@@ -1504,10 +1539,12 @@ struct MainView: View {
             e.say("choose that saved macro to edit it, or use a new name", ORANGEC, 3)
             return
         }
+        let copyOf = e.current == nil ? e.quickOpen : nil          // v64: a key's own copy saved as a macro: the key follows that macro
         let result = e.saveScript(name, code.text)
         if !result.ok {
             e.say(result.warn ?? "not saved", REDC, 4)
         } else {
+            if let k = copyOf, e.quick.slots[k]?.text == code.text { _ = e.quick.assign(k, name, overwrite: true) }
             e.current = name
             e.text = code.text
             e.settings.current = name
@@ -1528,7 +1565,7 @@ struct MainView: View {
         guard confirmLeave("A new macro replaces it.") else { return }
         if e.recording { _ = e.stopRecording() }
         closeEditor()
-        e.current = nil
+        e.current = nil; e.quickOpen = nil
         e.text = nil
         e.settings.current = nil
         e.settings.historyRow = nil; shownRow = nil; showHistory = false
@@ -1616,6 +1653,8 @@ struct MainView: View {
                 }
             }
         case "play": playShown()
+        case "save": saveNamedMacro()
+        case "quick-edit": openSlot(c["key"] as? String ?? "")
         case "tab": showHistory = c["tab"] as? String == "history"
         case "undo": code.view.undoManager?.undo()
         case "double-click":

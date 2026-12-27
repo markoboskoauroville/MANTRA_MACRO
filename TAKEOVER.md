@@ -1,5 +1,12 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v64 (27.12.2026): QUICK ASSIGN EDITOR and orange/gray.** The pencil joined to Quick assign (`quickEditor` in RecorderView) lists the 16 keys; a pick
+= `openSlot` -> `Engine.quickEdit`: the listed macro (Save as everywhere) or, when that macro was deleted, the key's own copy: `Engine.quickOpen` = that key,
+every change goes into quick.json at once (`QuickKeys.setCopy`, refused when the key holds something else by now); saved as a macro, the key follows it.
+Routes: GET /ui/quick, POST /ui/quick-edit {key}, POST /ui/save. On = `Color.on` / `ONC` #e9853b, off = `Color.idle` / `IDLEC` #a5998a; `capsule` is
+the one switch. The menu-bar icon: orange = a macro runs or KEYPAD ALONE is on, gray = nothing on or paused, red = recording. The command row at its
+widest (recording, 16 signs) has 15 px left. Test: `python3 tests/test_quick_editor.py` (the installed app, no real key, 10 s).
+
 **v63 (27.12.2026): HISTORY.** Tabs MACRO | HISTORY in the name row. `app/History.swift`: one file a row, `~/.mantra_macro/history/<id>.json`,
 written in `Engine.stopRecording`; no index. `settings.historyRow` = the row of the unsaved recording in the player: the window writes every
 change into it (`shownRow` in RecorderView says whose text stands in the editor; any other text is "unsaved" as before). `macro` in a row =

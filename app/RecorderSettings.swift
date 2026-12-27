@@ -75,7 +75,7 @@ private struct RecorderSettingsView: View {
             .padding(10)
             .background(Color.card)
         }
-        .foregroundColor(.sand)
+        .foregroundColor(.sand).tint(.on)          // v64: a ticked box is orange
         .background(Color.ground)
     }
 

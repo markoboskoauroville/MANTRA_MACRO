@@ -10,6 +10,8 @@ import IOKit.hid
 
 let REDC = NSColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1)
 let GREENC = NSColor(srgbRed: 0x33/255.0, green: 0xD1/255.0, blue: 0x7A/255.0, alpha: 1)
+let ONC = NSColor(srgbRed: 0xE9/255.0, green: 0x85/255.0, blue: 0x3B/255.0, alpha: 1)          // v64: on, playing (= Color.on)
+let IDLEC = NSColor(srgbRed: 0xA5/255.0, green: 0x99/255.0, blue: 0x8A/255.0, alpha: 1)        // v64: off (= Color.idle)
 let GREYC = NSColor(white: 0.6, alpha: 1)
 
 final class Engine: ObservableObject {
@@ -20,7 +22,8 @@ final class Engine: ObservableObject {
     @Published var recording = false { didSet { KeyRemap.shared.recording = recording } }
     @Published var playing = false
     @Published var activeRuns: [RunningMacro] = []
-    @Published var current: String?            // the macro in the player; nil = the plain last recording
+    var quickOpen: String?                     // v64: the quick key whose own copy (its macro is deleted) stands in the player
+    @Published var current: String? { didSet { if current != nil { quickOpen = nil } } }      // the macro in the player; nil = the plain last recording
     @Published var note = ""                   // one line for the window and the status line
     @Published var lastError: (name: String, line: Int?, msg: String)?
     @Published var capturing: String?          // the action whose key is being caught
@@ -98,9 +101,9 @@ final class Engine: ObservableObject {
         DispatchQueue.main.async {
             guard self.playing else { return self.say(t, GREYC, secs) }
             self.note = t
-            Overlay.shared.show(t, GREENC, for: secs) { [weak self] in
+            Overlay.shared.show(t, ONC, for: secs) { [weak self] in
                 guard let s = self, s.playing else { return }
-                Overlay.shared.show("PLAY  " + s.playName, GREENC)
+                Overlay.shared.show("PLAY  " + s.playName, ONC)
             }
         }
     }
@@ -217,7 +220,7 @@ final class Engine: ObservableObject {
                                   combineText: settings.combineText,
                                   minWaitMs: settings.minWaitMs)
         _ = writeText(LAST_AHK, t)
-        text = t
+        text = t; quickOpen = nil
         // v63: in the History at once, saved as a macro or not
         let row = events.isEmpty ? nil : history.add(name: pending ?? raw, recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
                                                      macro: pending, raw: rawKept ? raw + ".json" : nil)
@@ -530,7 +533,7 @@ final class Engine: ObservableObject {
             runner.speed = settings.speed > 0 ? settings.speed : 1
             runner.clickDelay = settings.clickDelay
             if usesInput { runHoldsLock = true; InputLock.shared.setLabel(name) }
-            Overlay.shared.show(activeRuns.count == 1 ? "PLAY  " + name : "PLAY  \(activeRuns.count) macros", GREENC)
+            Overlay.shared.show(activeRuns.count == 1 ? "PLAY  " + name : "PLAY  \(activeRuns.count) macros", ONC)
             tint("green")
             let speed = runner.speed
             Thread.detachNewThread {
@@ -554,7 +557,7 @@ final class Engine: ObservableObject {
                     if self.activeRuns.isEmpty {
                         Overlay.shared.spinKill(); Overlay.shared.off(); self.tint("")
                     } else {
-                        Overlay.shared.show("PLAY  \(self.activeRuns.count) macros", GREENC)
+                        Overlay.shared.show("PLAY  \(self.activeRuns.count) macros", ONC)
                     }
                     self.changed()
                     if job.usesInput && InputLock.shared.overrides != job.overrides {
@@ -771,7 +774,7 @@ final class Engine: ObservableObject {
         settings.visualTriggers[macro] = trigger
         settings.save()
         VisualTriggerWatch.shared.changed(macro)
-        say(trigger.on ? "visual trigger on: " + macro : "visual trigger off: " + macro, trigger.on ? GREENC : GREYC, 2)
+        say(trigger.on ? "visual trigger on: " + macro : "visual trigger off: " + macro, trigger.on ? ONC : IDLEC, 2)
         changed()
     }
     func removeVisualTrigger(_ macro: String) {
@@ -902,12 +905,33 @@ final class Engine: ObservableObject {
     func setKeypadAlone(_ on: Bool) {
         settings.keypadAlone = on; settings.save(); bindKeys(); changed()
         if on, let p = KeyRemap.shared.problem { say(p, ORANGEC, 4); return }
-        say(on ? "keypad alone: a key with a macro runs it" : "keypad alone off: the keypad types", on ? GREENC : GREYC, 2)
+        say(on ? "keypad alone: a key with a macro runs it" : "keypad alone off: the keypad types", on ? ONC : IDLEC, 2)
     }
     func quickRun(_ id: String, by: Caller, source: String, done: ((Bool, String?, Int?) -> Void)?) {
         guard let p = quick.play(id) else { done?(false, "quick key " + id + " is empty", nil); return }
         if p.live { runMacro(p.name, by: by, source: source, done: done) }          // recalibrated first, as every stored macro
         else { runScript(p.text, p.name, by: by, source: source, done: done) }      // deleted from the list: the key's own copy
+    }
+    /// v64: what is on that key comes into the player; nil = done. Its macro, or the key's own copy when the macro is gone
+    func quickEdit(_ id: String) -> String? {
+        guard let p = quick.play(id) else { return "quick key " + id + " is empty" }
+        if recording { stopRecording() }
+        if p.live { return loadMacro(p.name, quiet: true) ? nil : "cannot read " + p.name }
+        settings.historyRow = nil; settings.current = nil; settings.save()
+        current = nil; text = p.text; quickOpen = id
+        changed(); return nil
+    }
+    /// v64: the copy in the player changed in the window: the key has it at once. false = the key holds something else by now
+    func quickEdited(_ id: String, _ t: String) -> Bool {
+        guard current == nil, quickOpen == id, let was = text, quick.setCopy(id, from: was, to: t) else { return false }
+        text = t; return true
+    }
+    /// GET /ui/quick
+    func quickSlots() -> [[String: Any]] {
+        QuickKeys.KEYS.map { k in
+            let p = quick.play(k.id)
+            return ["key": k.id, "name": p?.name ?? "", "empty": p == nil, "live": p?.live ?? false]
+        }
     }
     /// `macro quick ...` (Inbox.swift), arguments as a JSON list; nil = the run answers by `done` itself
     func quickCommand(_ a: [String], done: @escaping (Bool, String?, Int?) -> Void) {
@@ -983,7 +1007,7 @@ final class Engine: ObservableObject {
         }
         settings.save(); bindKeys(); changed()
         let line = autoRunLine(n)
-        say(n + ": " + line, on ? GREENC : GREYC, 2.5)
+        say(n + ": " + line, on ? ONC : IDLEC, 2.5)
         return (true, n + ": " + line)
     }
     /// the tag: how it runs
@@ -1431,7 +1455,7 @@ final class SpinnerView: NSView {
         // a turning arc of short segments, brightest at the head
         for i in 0..<12 {
             let a = angle - CGFloat(i) * (2 * .pi / 12)
-            GREENC.withAlphaComponent(0.15 + 0.85 * (1 - CGFloat(i) / 12)).setStroke()
+            ONC.withAlphaComponent(0.15 + 0.85 * (1 - CGFloat(i) / 12)).setStroke()
             let p = NSBezierPath(); p.lineWidth = 2.4; p.lineCapStyle = .round
             p.move(to: NSPoint(x: cx + cos(a) * (rad - 3), y: cy + sin(a) * (rad - 3)))
             p.line(to: NSPoint(x: cx + cos(a) * rad, y: cy + sin(a) * rad)); p.stroke()

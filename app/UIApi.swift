@@ -16,6 +16,9 @@
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //                                      POST /ui/load {macro}: a stored macro into the player
 //   POST /ui/tab {tab}                 v63: macro or history; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
+//   GET /ui/quick                      v64: the 16 keypad keys: key, name, empty, live (false = the key's own copy, its macro is deleted)
+//   POST /ui/quick-edit {key}          v64: a pick in the Quick Assign Editor: that key's macro in the editor, unlocked
+//   POST /ui/save                      v64: Save macro
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -97,9 +100,16 @@ enum UIApi {
             return (["ok": true], 200)
         case ("POST", "/ui/preview"), ("POST", "/ui/dialog"), ("POST", "/ui/select"), ("POST", "/ui/edit"),
              ("POST", "/ui/key"), ("POST", "/ui/undo"), ("POST", "/ui/play"), ("POST", "/ui/double-click"), ("POST", "/ui/lock"), ("POST", "/ui/sleep"),
-             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"), ("POST", "/ui/tab"):
+             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"), ("POST", "/ui/tab"), ("POST", "/ui/save"):
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
+        case ("GET", "/ui/quick"): return (["ok": true, "slots": Engine.shared.quickSlots()], 200)
+        case ("POST", "/ui/quick-edit"):          // v64
+            let e = Engine.shared, k = QuickKeys.key(j["key"] as? String ?? "")
+            if UIBridge.shared.unsaved || e.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
+            guard let k, let p = e.quick.play(k.id) else { return (["ok": false, "error": "no such quick key, or it is empty"], 404) }
+            UIApi.ask(["op": "quick-edit", "key": k.id])
+            return (["ok": true, "name": p.name, "live": p.live], 200)
         case ("POST", "/ui/update"):              // v60: the click on the version
             Updater.click()
             return (["ok": true, "update_status": UIBridge.shared.updateStatus], 200)

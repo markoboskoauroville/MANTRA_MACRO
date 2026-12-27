@@ -75,6 +75,13 @@ final class QuickKeys {
         }
         return (s.name, s.text, false)
     }
+    /// v64: the key's own copy edited, only while the key plays it and it is still the text the editor was given
+    func setCopy(_ id: String, from was: String, to t: String) -> Bool {
+        guard let s = slots[id], s.text == was, play(id)?.live == false else { return false }
+        slots[id]?.text = t
+        if save() { return true }
+        slots[id] = s; return false
+    }
     /// the copies follow the macros in the list (at start and after an edit)
     func refresh() {
         var any = false

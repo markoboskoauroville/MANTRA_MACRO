@@ -42,10 +42,13 @@
 // (CodeEditor.swift), LOCK, '!' before the number of a line that cannot run and Tab corrects it (SyntaxFix.swift), Change all sleeps.
 // v63 (27.12.2026, Marko: "Make a History tab ... I don't need to manually save"): every recording is a row in the History
 // (History.swift) the moment it stops; edits go into the row; rename, run, open, save as a macro, delete.
+// v64 (27.12.2026, Marko: "add a Quick Assign Editor so I can quickly switch to that macro under that number and do manual editing"):
+// the pencil beside Quick assign lists the 16 keys; a pick opens that key's macro in the editor, unlocked. And his colours for every
+// switch and state: "When some things are off, they are gray. When they are on, they are orange." (Color.on, Color.idle, ONC, IDLEC)
 import AppKit
 import SwiftUI
 
-let VERSION = 63
+let VERSION = 64
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -124,8 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.checkAtStart()                   // v60: a newer Latest release is installed with no question
     }
     // v7 (31.10.2026, released on its own, no longer opened from the star): an icon in the menu bar, red while it
-    // records and green while it plays, with the window, record, play and quit
-    var iconColour: NSColor = COPPERC
+    // records, orange while it plays or KEYPAD ALONE is on, else gray (v64), with the window, record, play and quit
+    var iconColour: NSColor = IDLEC
     var iconKeypad = false                       // v60: the dots of a keypad instead of the ring while KEYPAD ALONE is on
     static func coloredIcon(_ c: NSColor, keypad: Bool = false) -> NSImage? {
         let base = NSImage(systemSymbolName: keypad ? "circle.grid.3x3.fill" : "record.circle", accessibilityDescription: "Macro Recorder")
@@ -136,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func menuBarIcon() {
         let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         si.length = NSStatusItem.variableLength
-        si.button?.image = Self.coloredIcon(COPPERC)
+        si.button?.image = Self.coloredIcon(IDLEC)
         si.button?.imagePosition = .imageLeading
         si.button?.title = ""                    // v52: icon only, no pipes
         let m = NSMenu()
@@ -158,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HoverCard.attach(to: si) { [weak self] in
             let paused = PauseGate.shared.paused, e = self?.e
             let st = paused ? "PAUSED" : (e?.recording ?? false) ? "RECORDING" : (e?.playing ?? false) ? "PLAYING" : "IDLE"
-            let col: NSColor = paused ? ORANGEC : st == "RECORDING" ? .systemRed : st == "PLAYING" ? .systemGreen : .white
+            let col: NSColor = paused ? ORANGEC : st == "RECORDING" ? .systemRed : st == "PLAYING" ? ONC : IDLEC
             return HoverCard.Content(name: "Macro Recorder (Mantra)", what: "The one hand on the keyboard, mouse and screen", state: st, stateColor: col,
                 lines: ["Input lock: \(InputLock.shared.state)", "Macro in player: " + (e?.current ?? "last recording"),
                         "Dashboard: " + (Dashboard.shared.summary().isEmpty ? "nothing armed or running" : Dashboard.shared.summary()),
@@ -169,10 +172,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let s = self, let b = s.statusItem?.button else { return }
             let paused = PauseGate.shared.paused
-            let tint: NSColor? = paused ? ORANGEC : s.e.recording ? .systemRed : (s.e.playing ? .systemGreen : COPPERC)   // v52: idle icon in copper #e8a07a
-            // v52: a coloured (non-template) icon: copper when idle, red/green/orange for the other states
-            let ic = tint ?? COPPERC
+            // v64: orange = on (a macro runs, or KEYPAD ALONE is on), gray = off (nothing on, or all paused: the word PAUSED stands beside it)
             let pad = s.e.settings.keypadAlone
+            let ic: NSColor = s.e.recording ? .systemRed : !paused && (s.e.playing || pad) ? ONC : IDLEC
             if s.iconColour != ic || s.iconKeypad != pad { s.iconColour = ic; s.iconKeypad = pad; b.image = Self.coloredIcon(ic, keypad: pad) }
             if s.aloneItem?.state != (pad ? .on : .off) { s.aloneItem?.state = pad ? .on : .off }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"

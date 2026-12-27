@@ -28,7 +28,7 @@ import SwiftUI
         // the command row at the window's smallest width (ROW_WIDTH): one middle line, nothing over another, nothing cut
         func row(_ state: String) {
             let r = UIBridge.shared.row.sorted { $0.value.minX < $1.value.minX }, mids = r.map { $0.value.midY }
-            ok(r.count == 14, "\(state): 14 controls in the row (\(r.count))")
+            ok(r.count == 15, "\(state): 15 controls in the row (\(r.count))")
             ok((mids.max() ?? 0) - (mids.min() ?? 0) <= 1, "\(state): one middle line " + r.map { "\($0.key) \($0.value.midY)" }.joined(separator: ", "))
             ok(zip(r, r.dropFirst()).allSatisfy { $0.value.maxX <= $1.value.minX + 0.5 }, "\(state): no control over another")
             ok((r.first?.value.minX ?? -1) >= 11.5 && (r.last?.value.maxX ?? 9999) <= ROW_WIDTH - 11.5, "\(state): inside the window, \(r.first?.value.minX ?? -1) to \(r.last?.value.maxX ?? -1)")
@@ -79,6 +79,24 @@ import SwiftUI
             ui(["op": "select", "line": 3]); ui(["op": "key", "chars": "Clik 100 200\rSleep 5"]); ui(["op": "double-click", "line": 1]); c.check(); spin(0.5)
             v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p))
         }
+        // v64: the Quick Assign Editor. 7 = a macro in the list; it is really deleted (trash) and its copy is edited
+        let E = Engine.shared
+        Macros.write("on seven", "Sleep 1\n"); Macros.write("other", "Sleep 9\n"); ui(["op": "reset"])
+        _ = E.quick.assign("7", "on seven", overwrite: true); ui(["op": "lock", "on": true])
+        ui(["op": "quick-edit", "key": "7"])
+        ok(c.text == "Sleep 1\n" && !c.locked && E.current == "on seven", "key 7: its macro in the editor, unlocked")
+        ui(["op": "key", "chars": "Click 1, 2\r"]); ok(UIBridge.shared.dirty && Macros.read("on seven").text == "Sleep 1\n", "a listed macro waits for Save")
+        ui(["op": "save"]); ok(E.quick.play("7")?.text == "Click 1, 2\nSleep 1\n", "saved: the key plays the edit")
+        E.trash("on seven"); spin(0.3); ui(["op": "quick-edit", "key": "7"])
+        ok(E.current == nil && c.text == "Click 1, 2\nSleep 1\n", "deleted: the key's own copy opens")
+        ui(["op": "key", "chars": "Sleep 3\r"]); spin(0.2)
+        ok(E.quick.slots["7"]?.text == "Sleep 3\nClick 1, 2\nSleep 1\n" && !UIBridge.shared.dirty, "its edit is on the key at once, nothing to save")
+        ui(["op": "undo"]); ok(E.quick.slots["7"]?.text == c.text, "undo reaches the key too")
+        let kept = c.text; _ = E.quick.assign("7", "other", overwrite: true); ui(["op": "key", "chars": "x"])
+        ok(E.quick.play("7")?.text == "Sleep 9\n" && UIBridge.shared.dirty, "another macro put on the key meanwhile is never written over")
+        ui(["op": "reset"]); E.trash("other"); spin(0.3); ui(["op": "quick-edit", "key": "7"]); ui(["op": "save"])
+        ok(E.current == "other" && E.quick.play("7")?.live == true && kept != c.text, "the copy saved as a macro: the key follows that macro")
+        _ = E.loadMacro("three", quiet: true); ok(E.quickOpen == nil, "another macro in the player: the copy is closed")
 // v62: every change through the door is its own undo step. The app's own loop (app.run) stands still between two calls, as
         // the installed app does; RunLoop.run in spin() would end the step by itself and hide the fault
         Thread.detachNewThread {
