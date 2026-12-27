@@ -16,6 +16,8 @@
 //                                      v65 frame [x, y, w, h] from the top left, display (built-in or its name), place (his, test)
 //                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
+//   POST /ui/keypad-keys {keys: numpad|row}, /ui/keypad-event {code, mods}   v69: which keys KEYPAD takes; a made-up key for tests;
+//                                      GET /ui: keypad_keys, menu_icon
 //                                      POST /ui/load {macro}: a stored macro into the player
 //   POST /ui/tab {tab}                 v66: macro or library; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
 //   GET /ui/quick                      v64: the 16 keypad keys: key, name, empty, live (false = the key's own copy, its macro is deleted)
@@ -143,6 +145,13 @@ enum UIApi {
             guard let on = j["on"] as? Bool else { return (["ok": false, "error": "send {\"on\": true} or {\"on\": false}"], 409) }
             Engine.shared.setKeypadAlone(on)
             return (["ok": true, "keypad_alone": on], 200)
+        case ("POST", "/ui/keypad-keys"):         // v69: {keys: numpad|row}
+            guard let k = j["keys"] as? String, ["numpad", "row"].contains(k) else { return (["ok": false, "error": "send {\"keys\": \"numpad\"} or {\"keys\": \"row\"}"], 409) }
+            Engine.shared.setKeypadRow(k == "row")
+            return (["ok": true, "keypad_keys": k], 200)
+        case ("POST", "/ui/keypad-event"):        // v69: {code, mods}: a made-up key, for tests; what it runs is really run, nothing is typed
+            guard let c = j["code"] as? Int, (0..<128).contains(c) else { return (["ok": false, "error": "send {\"code\": 26, \"mods\": []}"], 409) }
+            return (["ok": true, "taken": KeyRemap.shared.tryKey(c, j["mods"] as? [String] ?? [])], 200)
         case ("GET", "/ui/text"):
             guard let c = UIBridge.shared.code else { return (["ok": false, "error": "no editor yet"], 409) }
             c.check()
@@ -156,7 +165,7 @@ enum UIApi {
                      "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved, "save_state": UIBridge.shared.saveState,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
-                     "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
+                     "keypad_alone": e.settings.keypadAlone, "keypad_keys": e.settings.keypadKeys, "menu_icon": d.iconName, "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)
         default:
             return (["error": "no such route"], 404)

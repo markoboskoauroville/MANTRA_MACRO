@@ -241,6 +241,8 @@ struct BrowserTab: Shape {
     }
 }
 
+let KEYPAD_ROW_SAYS = "NUMBER ROW: the digits 0 to 9 above the letters run the macros and DO NOT TYPE, in any app, until KEYPAD is off or NUMPAD is chosen"
+
 struct MainView: View {
     @ObservedObject var e = Engine.shared
     @ObservedObject private var bridge = UIBridge.shared
@@ -617,6 +619,7 @@ struct MainView: View {
             Spacer(minLength: 0)          // v64: the room of the pencil comes from here and from the padding of the two words
             HStack(spacing: 2) { quickMenu.inRow("quick"); quickEditor.inRow("quick-edit") }
             keypadSwitch
+            keypadKeys.inRow("pad-keys")
         }
         .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
         .background(Color.card)
@@ -706,8 +709,31 @@ struct MainView: View {
             }.fixedSize().frame(minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(on ? "KEYPAD ALONE is on: a keypad key with a macro runs it by itself and does not type" : "KEYPAD ALONE is off: the keypad types; ⌃⌥⌘ and the key run a macro")
+        .help(!on ? "KEYPAD is off: every key types; ⌃⌥⌘ and the key run a macro" : e.settings.keypadRow ? KEYPAD_ROW_SAYS
+              : "KEYPAD is on: a key of the numeric keypad with a macro runs it by itself and does not type")
         .accessibilityIdentifier("keypad-alone").accessibilityLabel("Keypad alone").accessibilityValue(on ? "on" : "off")
+    }
+
+    // MARK: v69, which keys KEYPAD takes (Marko: "I need to have another switch. Is it numeric keypad, or above the letters"). It always stands
+    // there, gray and still while KEYPAD is off, so nothing in the row moves
+
+    private var keypadKeys: some View {
+        let on = e.settings.keypadAlone
+        func part(_ word: String, _ row: Bool, _ width: CGFloat, _ help: String) -> some View {
+            let chosen = e.settings.keypadRow == row
+            return Button(action: { e.setKeypadRow(row) }) {
+                Text(word).font(.system(size: 11, weight: .semibold)).foregroundColor(chosen && on ? .ground : .idle).frame(width: width, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(chosen && on ? Color.on : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(chosen && !on ? Color.idle : .clear, lineWidth: 1)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(help)
+            .accessibilityIdentifier(row ? "keypad-keys-row" : "keypad-keys-numpad").accessibilityValue(chosen ? "on" : "off")
+        }
+        return HStack(spacing: 4) {
+            part("NUMPAD", false, 64, "NUMPAD: the numeric keypad of the big keyboard runs the macros; the digits above the letters type")
+            part("NUMBER ROW", true, 92, KEYPAD_ROW_SAYS)
+        }
+        .padding(4).background(RoundedRectangle(cornerRadius: 5).fill(Color.slate)).disabled(!on)
     }
 
     private func quickAssign(_ k: QuickKeys.Key) {

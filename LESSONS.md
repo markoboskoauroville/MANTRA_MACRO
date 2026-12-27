@@ -447,3 +447,7 @@ flushes the window first. The same for an emptied text: select all, delete, thin
 ## v68: a key name can be a plus (27.12.2026, MU5)
 A chord written as "ctrl+alt+x" and split on "+" loses the keypad plus ("pad+"). A key that was pressed is handed on as a Binding (mods, key), never as
 text. And while a key is waited for, all hot keys are off: every way out (taken, refused, Esc, cleared) must call `bindKeys()`.
+
+## v69: a language file that grew into the app (27.12.2026, MU3)
+tests/run_script_tests.sh compiled Script.swift alone and broke when the script reached AXApi, PageCapture and FnRow. It links to the whole app as a module
+now, like the other suites. And a window test with a fixed wait of 0.12 s fails on a loaded Mac (load 98): a step that opens a dialog waits longer.

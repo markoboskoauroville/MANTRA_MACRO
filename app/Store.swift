@@ -128,6 +128,8 @@ final class Settings {
     // whenever the app runs. With a key: the key is armed at every start (LOAD by itself). Without a key: it runs once at start.
     var autorun = Set<String>()
     var keypadAlone = false            // v60: a keypad key with a macro runs it with no modifier keys
+    var keypadRow = false              // v69: which keys KEYPAD takes: false = the numeric block, true = the digits above the letters ("keypadKeys")
+    var keypadKeys: String { keypadRow ? "row" : "numpad" }
     var pausedHK = Set<String>()       // v49: macros paused in the Dashboard; remembered across restarts ("pausedKeys" in settings.json)
 
     static let SPEEDS = [0.5, 1, 2, 4, 8]
@@ -144,6 +146,7 @@ final class Settings {
         editorLocked = (j["editorLocked"] as? Bool) ?? false
         autoRecal = (j["autoRecal"] as? Bool) ?? true
         keypadAlone = (j["keypadAlone"] as? Bool) ?? false
+        keypadRow = (j["keypadKeys"] as? String) == "row"
         recordMousePaths = (j["recordMousePaths"] as? Bool) ?? false
         minMouseMovement = (j["minMouseMovement"] as? Double) ?? 5
         mouseSensitivity = (j["mouseSensitivity"] as? Double) ?? 90
@@ -191,7 +194,7 @@ final class Settings {
         mkdirs(DIR)
         var j = raw
         j["speed"] = speed; j["clickDelay"] = clickDelay; j["ignoreTravel"] = ignoreTravel
-        j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal; j["keypadAlone"] = keypadAlone
+        j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal; j["keypadAlone"] = keypadAlone; j["keypadKeys"] = keypadKeys
         j["editorLocked"] = editorLocked
         j["current"] = current ?? NSNull()
         j["recordMousePaths"] = recordMousePaths; j["minMouseMovement"] = minMouseMovement

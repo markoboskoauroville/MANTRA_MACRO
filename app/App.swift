@@ -52,10 +52,11 @@
 // autosave, the lock as an icon in the lower right, no Delete and no Search & replace in the row; the menu-bar item has one width.
 // v68 (27.12.2026, Marko: "Each macro listed there has action buttons: Open ... Run ... Hotkey ... Delete"): four buttons in every row of the
 // LIBRARY (Library.swift); any key of the keyboard can be a macro's key; a deleted macro stays in the recorded list.
+// v69 (27.12.2026, Marko: "Is it numeric keypad, or above the letters?"): NUMPAD | NUMBER ROW beside KEYPAD; in NUMBER ROW the ten digits do not type.
 import AppKit
 import SwiftUI
 
-let VERSION = 68
+let VERSION = 69
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -136,9 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // v7 (31.10.2026, released on its own, no longer opened from the star): an icon in the menu bar, red while it
     // records, orange while it plays or KEYPAD ALONE is on, else gray (v64), with the window, record, play and quit
     var iconColour: NSColor = IDLEC
-    var iconKeypad = false                       // v60: the dots of a keypad instead of the ring while KEYPAD ALONE is on
-    static func coloredIcon(_ c: NSColor, keypad: Bool = false) -> NSImage? {
-        let base = NSImage(systemSymbolName: keypad ? "circle.grid.3x3.fill" : "record.circle", accessibilityDescription: "Macro Recorder")
+    /// v60: the ring; the dots of a keypad while KEYPAD is on; v69: 123 while it holds the number row, whose digits do not type
+    var iconName = "record.circle"
+    static func coloredIcon(_ c: NSColor, _ name: String = "record.circle") -> NSImage? {
+        let base = NSImage(systemSymbolName: name, accessibilityDescription: "Macro Recorder")
         guard let img = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
         img.isTemplate = false
         return img
@@ -171,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let col: NSColor = paused ? ORANGEC : st == "RECORDING" ? .systemRed : st == "PLAYING" ? ONC : IDLEC
             return HoverCard.Content(name: "Macro Recorder (Mantra)", what: "The one hand on the keyboard, mouse and screen", state: st, stateColor: col,
                 lines: ["Input lock: \(InputLock.shared.state)", "Macro in player: " + (e?.current ?? "last recording"),
+                        "KEYPAD: " + (e?.settings.keypadAlone != true ? "off" : e?.settings.keypadRow == true ? "NUMBER ROW, the digits do not type" : "NUMPAD"),
                         "Dashboard: " + (Dashboard.shared.summary().isEmpty ? "nothing armed or running" : Dashboard.shared.summary()),
                         "Pauses this session: \(PauseGate.shared.pauses)" + (paused ? " (by " + PauseGate.shared.by + ")" : ""),
                         "Last message: " + (Overlay.shared.text.isEmpty ? "none" : Overlay.shared.text)])
@@ -183,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // v64: orange = on (a macro runs, or KEYPAD ALONE is on), gray = off (nothing on, or all paused: the word PAUSED stands beside it)
             let pad = s.e.settings.keypadAlone
             let ic: NSColor = s.e.recording ? .systemRed : !paused && (s.e.playing || pad) ? ONC : IDLEC
-            if s.iconColour != ic || s.iconKeypad != pad { s.iconColour = ic; s.iconKeypad = pad; b.image = Self.coloredIcon(ic, keypad: pad) }
+            let sign = !pad ? "record.circle" : s.e.settings.keypadRow ? "123.rectangle.fill" : "circle.grid.3x3.fill"
+            if s.iconColour != ic || s.iconName != sign { s.iconColour = ic; s.iconName = sign; b.image = Self.coloredIcon(ic, sign) }
             if s.aloneItem?.state != (pad ? .on : .off) { s.aloneItem?.state = pad ? .on : .off }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"
             if s.pauseItem?.title != title { s.pauseItem?.title = title }

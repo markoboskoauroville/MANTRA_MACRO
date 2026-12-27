@@ -33,7 +33,7 @@ extension Engine {
     }
     /// a key that is one of the keypad's and plays a quick key's macro alone (KEYPAD ALONE), or the macro behind a chord the app uses
     func macroBehind(_ mods: [String], _ key: String) -> String? {
-        if let c = KeyMap.codes[key], let q = QuickKeys.KEYS.first(where: { $0.pad == c || (!mods.isEmpty && $0.row == c) }),
+        if let c = KeyMap.codes[key], let q = QuickKeys.KEYS.first(where: { mods.isEmpty ? (settings.keypadRow ? $0.row : $0.pad) == c : $0.pad == c || $0.row == c }),
            sameMods(mods, QuickKeys.MODS) || (mods.isEmpty && settings.keypadAlone) { return quick.slots[q.id]?.name }
         if sameMods(mods, settings.loadMods) || sameMods(mods, settings.runMods) { return settings.slots[key] }
         return nil

@@ -9,7 +9,7 @@ import SwiftUI
     static var bad = 0
     static func ok(_ c: Bool, _ w: String) { if !c { bad += 1 }; print((c ? "ok   " : "FAIL ") + w + (c ? "" : "   TEXT " + (UIBridge.shared.code?.text ?? "").debugDescription)) }
     static func spin(_ s: Double = 0.12) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
-    static func ui(_ c: [String: Any]) { UIBridge.shared.send(c); spin() }
+    static func ui(_ c: [String: Any]) { UIBridge.shared.send(c); spin(["double-click", "sleep"].contains(c["op"] as? String ?? "") ? 0.6 : 0.12) }          // v69: a dialog needs longer on a loaded Mac
     static func main() {
         guard NSHomeDirectory().contains("editor-test-home") else { print("needs its own home (CFFIXED_USER_HOME)"); exit(2) }
         let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
@@ -30,7 +30,7 @@ import SwiftUI
             // v66: two rows: the name box with Play, Record, Stop, New macro (and the key of a stored macro), and the commands
             let TOP = ["name", "play", "record", "stop", "new", "key", "learn", "autorun"]
             let LOW = ["find", "replace-with", "replace-all", "lock"], all = UIBridge.shared.row          // v67: Delete and Search & replace are gone, the lock stands below
-            for (what, r, n) in [("top row", all.filter { TOP.contains($0.key) }, 5), ("commands", all.filter { !TOP.contains($0.key) && !LOW.contains($0.key) }, 9),
+            for (what, r, n) in [("top row", all.filter { TOP.contains($0.key) }, 5), ("commands", all.filter { !TOP.contains($0.key) && !LOW.contains($0.key) }, 10),
                                  ("find row", all.filter { LOW.contains($0.key) }, 4)] {
                 let r = r.sorted { $0.value.minX < $1.value.minX }, mids = r.map { $0.value.midY }
                 ok(r.count == n || (what == "top row" && r.count == 8), "\(state), \(what): \(r.count) controls")

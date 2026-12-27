@@ -4,6 +4,7 @@
 // and image search it is asked for, and the test reads the log. Run: sh tests/run_script_tests.sh
 
 import Foundation
+@testable import MacroApp
 
 var fails = 0, passed = 0
 func ok(_ cond: Bool, _ what: String) {
@@ -394,7 +395,7 @@ func said(_ h: FakeHost, _ i: Int) -> String { i < h.said.count ? h.said[i] : "n
             let (r2, _, _) = run("Recalibrate \"bad\"")
             ok(!r2, "Recalibrate of a macro with no view is an error")
         }
-        ok(Script.commands.count == 59 && Script.commands[0].name == "Click", "the command list for the editor: \(Script.commands.count)")
+        ok(Script.commands.count == 82 && Script.commands[0].name == "Click", "the command list for the editor: \(Script.commands.count)")
 
         print(fails == 0 ? "\n\(passed) checks passed" : "\n\(fails) FAILED, \(passed) passed")
         exit(fails == 0 ? 0 : 1)

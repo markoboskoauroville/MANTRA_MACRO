@@ -435,7 +435,7 @@ final class KeyRemap {
     private let planLock = NSLock()
     private lazy var tap = TapGuard("macro keys", types: [.keyDown, .keyUp], extra: 1 << 14, log: { NSLog("[keys] %@", $0) },
                                     onGap: { [weak self] in self?.forgetHeld() }) { [weak self] type, e in self?.handle(type, e) ?? false }
-    /// v60, KEYPAD ALONE: keypad code -> quick key, empty while the switch is off. Only the bare key: with a modifier it is not ours.
+    /// v60, KEYPAD ALONE: key code (v69: of the numeric block or of the number row) -> quick key, empty while the switch is off. Only the bare key: with a modifier it is not ours.
     var pads: [Int: String] = [:]
     var onPad: ((String) -> Void)?
     var recording = false { didSet { if recording != oldValue { publish() } } }     // the keypad types while he records
@@ -543,6 +543,15 @@ final class KeyRemap {
         let rep = p.rep
         DispatchQueue.main.async { if a.index < self.entries.count { self.fire(self.entries[a.index], rep) } }
         return true
+    }
+    /// v69, the door /ui/keypad-event: a made-up press goes through the same handler and never to another app; true = it would not type
+    func tryKey(_ code: Int, _ mods: [String]) -> Bool {
+        let src = CGEventSource(stateID: .privateState)
+        guard let d = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: true),
+              let u = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: false) else { return false }
+        d.flags = KeyMap.keyFlags(CGKeyCode(code), mods); u.flags = d.flags
+        let taken = handle(.keyDown, d); _ = handle(.keyUp, u)
+        return taken
     }
     private func fire(_ en: Entry, _ rep: Bool) {
         let label = keyLabel(Binding(mods: en.mods, key: en.key))

@@ -1,13 +1,19 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v69 (27.12.2026): KEYPAD has two sets of keys, NUMPAD | NUMBER ROW.** `keypadKeys` in RecorderView, gray and still while KEYPAD is off (nothing in the
+row moves); settings.json `keypadKeys` = numpad or row. `Engine.padsTaken()` says which key codes the tap takes: NUMPAD = the keys of the block that
+hold a macro (as v60), NUMBER ROW = all ten digits, also empty ones (they say so), only bare: shift, cmd and the rest pass. An empty digit that is a
+macro's own hot key stays that macro's. Menu-bar icon: ring = off, dots = NUMPAD, 123 = NUMBER ROW. Door: POST /ui/keypad-keys {keys}, POST
+/ui/keypad-event {code, mods} (a made-up key through the app's own handler, never to another app); `macro quick alone numpad|row`. Tests:
+`python3 tests/test_keypad_keys.py keys` and `restart` (the installed app, lease macro-recorder).
+
 **v68 (27.12.2026): the buttons of the LIBRARY.** Every row: Open, Run (Stop, orange, while it runs), Hotkey, Delete; fixed widths, so they stand under
 each other (`libraryButtons`, `rowButton` in RecorderView; what they do: app/Library.swift). Hotkey uses the one store, settings.json `triggers`, and
 `learnKey`: a click waits 10 s for any key (Esc keeps the old one, a second click clears it); a key that is taken is refused with the macro's name.
 `setTrigger(chord:)` = a key he pressed himself, any key, also one that types (it then no longer types, and the app says so); the inbox still refuses a plain
 letter. Delete asks once; `Engine.trash` now gives every deleted macro a row in the recorded list (Save to Library brings it back), the file goes to
 ~/.mantra_macro/trash. Door: GET /ui/library, POST /ui/library/open|run|hotkey|delete {name}. Tests: `TESTS=LibraryButtonsTests sh
-tests/run_editor_tests.sh`, `python3 tests/test_library_buttons.py` (the installed app, lease macro-recorder). `tests/run_script_tests.sh` does not compile
-since before v67 (its list of files lacks AXApi and Lock).
+tests/run_editor_tests.sh`, `python3 tests/test_library_buttons.py` (the installed app, lease macro-recorder).
 
 **v67 (27.12.2026): autosave.** `flush()` in RecorderView writes the text into the file of `owner`, the macro it came from (never simply
 `e.current`: another hand may have changed that a moment before). It runs 2 s after the last key (`saveSoon`) and at once on another macro, a tab, Play,

@@ -139,6 +139,7 @@ def alone():
     with Bench() as t:
         try:
             macro('quick', 'assign', '7', t.a)
+            call('/ui/keypad-keys', {'keys': 'numpad'})          # v69: this test is about the numeric block
             call('/ui/keypad-alone', {'on': True})
             check(call('/ui').get('keypad_alone') is True, 'the switch is on')
             typed = tail.press(PAD7, True); check(until(lambda: t.lines() == 1) and not typed, f'on, keypad 7: ran {t.lines()}, typed {typed}')
@@ -153,6 +154,8 @@ def alone():
             check(json.load(open(D + '/settings.json')).get('keypadAlone') is False, 'off is kept in settings.json')
         finally:
             call('/ui/keypad-alone', {'on': was})
+            if 'keypad_keys' in ui: call('/ui/keypad-keys', {'keys': ui['keypad_keys']})
 
-{'version': version, 'signs': signs, 'alone': alone}[sys.argv[1]]()
-print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)
+if __name__ == '__main__':          # v69: test_keypad_keys.py uses its Bench and Tail
+    {'version': version, 'signs': signs, 'alone': alone}[sys.argv[1]]()
+    print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)

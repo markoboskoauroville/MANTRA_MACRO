@@ -368,7 +368,7 @@ final class Engine: ObservableObject {
             if types, chord == nil { return (false, keyLabel(Binding(mods: mods, key: name)) + " alone would eat your typing: add ctrl, alt or cmd, or use a top-row key") }
             let behind = macroBehind(mods, name)
             if let u = settings.usedBy(mods, name, except: nil) { return (false, keyLabel(Binding(mods: mods, key: name)) + " is already " + u + (behind.map { " (" + $0 + ")" } ?? "")) }
-            if mods.isEmpty, let m = behind { return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + m + " (keypad alone)") }
+            if mods.isEmpty, let m = behind { return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + m + " (KEYPAD)") }
             if let other = settings.triggers.first(where: { $0.key != n && $0.value.key == name && sameMods($0.value.mods, mods) }) {
                 return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + other.key)
             }
@@ -885,8 +885,7 @@ final class Engine: ObservableObject {
             H.bind(Binding(mods: t.mods, key: t.key)) { [unowned self] in self.hotkeyFired(n, t) }
         }
         // v60: KEYPAD ALONE goes through the tap, not a hot key: a macro that types a keypad key still types it
-        KeyRemap.shared.pads = settings.keypadAlone
-            ? Dictionary(uniqueKeysWithValues: QuickKeys.KEYS.filter { quick.slots[$0.id] != nil }.map { ($0.pad, $0.id) }) : [:]
+        KeyRemap.shared.pads = padsTaken()
         if !KeyRemap.shared.arm(remap) {
             // no Accessibility: the plain keys still work as hot keys (the media forms cannot be caught without the tap)
             for r in remap where KeyMap.codes[r.key] != nil {
@@ -918,15 +917,36 @@ final class Engine: ObservableObject {
     /// the key itself: nothing starts while a macro plays, a recording runs or anyone holds the input lock
     func quickFired(_ id: String, alone: Bool = false) {
         if playing || recording || InputLock.shared.locked { return }
-        guard let k = QuickKeys.key(id), let s = quick.slots[id] else { return }
-        RunLog.shared.add(["event": "trigger_fired", "kind": "quick key", "name": s.name, "by": "quick key " + (alone ? "keypad " + k.label : Engine.quickLabel(k))])
+        guard let k = QuickKeys.key(id) else { return }
+        guard let s = quick.slots[id] else {          // v69: a digit that neither types nor runs anything says why
+            if alone { say(k.label + " has no macro (KEYPAD holds the number row)", ORANGEC, 2) }
+            return
+        }
+        RunLog.shared.add(["event": "trigger_fired", "kind": "quick key", "name": s.name, "by": "quick key " + (alone ? (settings.keypadRow ? "number row " : "keypad ") + k.label : Engine.quickLabel(k))])
         quickRun(id, by: .macro, source: "quick key", done: nil)
     }
     /// v60 (Marko, 27.12.2026: "my numeric key become a hotkey trigger without any of modifier keys. So there should be a switch.")
     func setKeypadAlone(_ on: Bool) {
         settings.keypadAlone = on; settings.save(); bindKeys(); changed()
         if on, let p = KeyRemap.shared.problem { say(p, ORANGEC, 4); return }
-        say(on ? "keypad alone: a key with a macro runs it" : "keypad alone off: the keypad types", on ? ONC : IDLEC, 2)
+        say(!on ? "KEYPAD off: every key types" : settings.keypadRow ? "KEYPAD, NUMBER ROW: the digits run macros, they do not type"
+            : "KEYPAD, NUMPAD: a keypad key with a macro runs it", on ? ONC : IDLEC, 2)
+    }
+    /// v69 (Marko, 27.12.2026: "Is it numeric keypad, or above the letters? Because MacBook Pro doesnt have numeric part.")
+    func setKeypadRow(_ row: Bool) {
+        settings.keypadRow = row
+        setKeypadAlone(settings.keypadAlone)          // saved, the keys changed over, and said
+    }
+    /// what KEYPAD takes now, key code -> quick key. NUMPAD: the keys of the block that hold a macro. NUMBER ROW: all ten digits, so
+    /// none of them types; only an empty one that is a macro's own hot key is left to that macro
+    func padsTaken() -> [Int: String] {
+        guard settings.keypadAlone else { return [:] }
+        if !settings.keypadRow { return Dictionary(uniqueKeysWithValues: QuickKeys.KEYS.filter { quick.slots[$0.id] != nil }.map { ($0.pad, $0.id) }) }
+        let own = Set(settings.triggers.values.filter { $0.on && $0.mods.isEmpty }.compactMap { KeyMap.codes[$0.key] })
+        return Dictionary(uniqueKeysWithValues: QuickKeys.KEYS.compactMap { k in
+            guard let r = k.row, quick.slots[k.id] != nil || !own.contains(r) else { return nil }
+            return (r, k.id)
+        })
     }
     func quickRun(_ id: String, by: Caller, source: String, done: ((Bool, String?, Int?) -> Void)?) {
         guard let p = quick.play(id) else { done?(false, "quick key " + id + " is empty", nil); return }
@@ -974,19 +994,22 @@ final class Engine: ObservableObject {
         case "run":
             guard let k else { return done(false, "no such quick key", nil) }
             quickRun(k.id, by: .claude, source: "inbox", done: done)
-        case "alone":       // v60: quick alone [on|off]
+        case "alone":       // v60: quick alone [on|off]; v69: quick alone numpad|row
             if a.count > 1 {
-                guard ["on", "off"].contains(a[1]) else { return done(false, "quick alone on|off", nil) }
-                setKeypadAlone(a[1] == "on")
+                switch a[1] {
+                case "on", "off": setKeypadAlone(a[1] == "on")
+                case "numpad", "row": setKeypadRow(a[1] == "row")
+                default: return done(false, "quick alone on|off|numpad|row", nil)
+                }
             }
-            done(true, "keypad alone is " + (settings.keypadAlone ? "on" : "off"), nil)
+            done(true, "keypad alone is " + (settings.keypadAlone ? "on" : "off") + ", keys: " + settings.keypadKeys, nil)
         case "press":       // the real chord, through macOS, for tests: quick press <key> [row]
             guard let k, quick.slots[k.id] != nil else { return done(false, "that quick key is empty: nothing pressed", nil) }
             if playing || recording || InputLock.shared.locked { return done(false, "busy: a macro, a recording or the input lock", nil) }
             guard let code = a.count > 2 && a[2] == "row" ? k.row : k.pad else { return done(false, "not on the number row", nil) }
             MacHost.pressChord(code, QuickKeys.MODS, keypad: code == k.pad)
             done(true, "pressed " + Engine.quickLabel(k) + " (key code \(code))", nil)
-        default: done(false, "quick list | quick assign <key> \"<macro>\" [--overwrite] | quick run <key> | quick alone [on|off] | quick press <key> [row]", nil)
+        default: done(false, "quick list | quick assign <key> \"<macro>\" [--overwrite] | quick run <key> | quick alone [on|off|numpad|row] | quick press <key> [row]", nil)
         }
     }
 
