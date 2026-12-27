@@ -1,5 +1,11 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v73 (27.12.2026): the app no longer ends when its own window is moved by accessibility.** app/AXOwn.swift has functions with the names of the system's
+AXUIElement calls and stands in front of them in the whole app: an element of our own pid is asked on the main thread, every other app on the caller's
+thread as before. So `macro ax-window "Macro Recorder (Mantra)" ...` and AXWindow are covered with nothing changed at the callers. With no
+window named it is the recorder window, never the lock bar or the spotlight that stand before it while a macro runs (WinMove does not list menu-bar apps).
+A new AX function that is used for the first time needs its line there too. Test: `python3 tests/test_own_window.py` (installed app, lease macro-recorder).
+
 **v71 (27.12.2026): the playback speed beside Play.** `speedControl` in RecorderView: a click on the number empties the box for another one, the arrow
 has 0.25 0.5 1 2 4 (`Settings.SPEEDS`), any speed from 0.1 to 20 can be typed; gray at 1x, orange else. It is the old setting `speed` in settings.json
 (Settings > Playback shows the same one); every way to play goes through `Engine.launchScript`, so Play, keys, the recorded list, the door and `macro do`

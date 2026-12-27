@@ -35,7 +35,7 @@ def start(*args):
     sys.exit("STOPPED: the app does not answer after the start")
 def opened(display=None):
     call("/ui/open", {"focus": False, **({"display": display} if display else {})}); time.sleep(0.5); return call("/ui")
-def move(f):          # from outside, through System Events: `macro ax-window` on the app's own window crashes it (v64 too)
+def move(f):          # from outside, through System Events: `macro ax-window` on the app's own window ended it up to v72 (tests/test_own_window.py)
     r = subprocess.run(["osascript", "-e", f'tell application "System Events" to tell process "MacroRecorder" to tell window 1\nset position to {{{f[0]}, {f[1]}}}\nset size to {{{f[2]}, {f[3]}}}\nend tell'], capture_output=True, text=True, timeout=30)
     if r.returncode: print("     move:", r.stderr.strip())
 def place(f):

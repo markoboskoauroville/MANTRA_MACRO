@@ -465,3 +465,8 @@ orange is a Text over the empty field. A slower playback also needs a longer wat
 An atomic write makes a new file under the old name, so the birth time must be read before it and put back after it, else every edit is "created today".
 And before two stores become one, find what is in both: the names said nothing (a recording saved as CZ), the "recorded <second>" line in the text did.
 A deleted thing needs a mark of its own, or a move that runs at every start brings it back.
+
+## v73: accessibility on yourself is not a message (27.12.2026)
+An AX call on another app is a message to it; on the calling app itself macOS runs AppKit at once on the calling thread. From a server's thread a move of an
+own window ends the app, with no crash report. A move to the same place does nothing and hides it: the two calls logged "ok" before the fall were such ones.
+A Swift function in the module with the name of a system function stands in front of it everywhere, so the rule lives in one file and not at 60 callers.

@@ -424,6 +424,8 @@ enum AXApi {
         for a in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
             if let f = el(get(ae, a)), let i = all.firstIndex(where: { CFEqual($0, f) }) { return (f, "w\(i)") }
         }
+        // v73: ourselves: while a macro runs our lock bar and the spotlight stand before the window he means
+        if pidOf(ae) == getpid(), let i = all.firstIndex(where: { str($0, kAXSubroleAttribute) == kAXStandardWindowSubrole }) { return (all[i], "w\(i)") }
         return all.first.map { ($0, "w0") }
     }
     static func windowInfo(_ w: AXUIElement, _ ref: String) -> [String: Any] {
