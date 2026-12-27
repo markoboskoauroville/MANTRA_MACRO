@@ -443,3 +443,7 @@ still in the box, is committed onto the new macro a moment later.
 With a Save button "the open macro" is good enough. With a timer it is not: a quick key or a rename can change `e.current` between the last key and the
 save, and the text of one macro would land in the file of another. The text remembers its owner, and everything that reads, plays or renames a macro
 flushes the window first. The same for an emptied text: select all, delete, think for 2 seconds must not wipe a macro.
+
+## v68: a key name can be a plus (27.12.2026, MU5)
+A chord written as "ctrl+alt+x" and split on "+" loses the keypad plus ("pad+"). A key that was pressed is handed on as a Binding (mods, key), never as
+text. And while a key is waited for, all hot keys are off: every way out (taken, refused, Esc, cleared) must call `bindKeys()`.

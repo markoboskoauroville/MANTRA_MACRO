@@ -97,6 +97,7 @@ let KEYLABEL = ["escape": "Esc", "space": "Space", "return": "↩", "tab": "⇥"
 func modsLabel(_ m: [String]) -> String { MOD_ORDER.filter { m.contains($0) }.map { GLYPH[$0]! }.joined() }
 func keyLabel(_ b: Binding?) -> String {
     guard let b = b, !b.key.isEmpty else { return "none" }
+    if b.key.hasPrefix("pad"), b.key.count > 3 { return modsLabel(b.mods) + "Keypad " + b.key.dropFirst(3).capitalized }      // v68
     if let f = FnRow.keyForm(b.key) { return modsLabel(b.mods) + FnRow.keyFormLabel(f) }     // v45: a top-row key's media form
     return modsLabel(b.mods) + (KEYLABEL[b.key] ?? (b.key.count == 1 || (b.key.hasPrefix("f") && Int(b.key.dropFirst()) != nil) ? b.key.uppercased() : b.key))
 }

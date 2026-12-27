@@ -316,10 +316,13 @@ final class Engine: ObservableObject {
         if let key = settings.triggers.removeValue(forKey: old) { settings.triggers[n] = key; bindKeys() }      // v43: its F key follows the new name
         settings.save(); say("renamed to " + n); changed()
     }
-    func trash(_ n: String) {
+    @discardableResult func trash(_ n: String) -> String? {          // nil = gone
         quick.refresh()                                          // v59: a quick key keeps its copy of a macro that goes
         history.refresh()                                        // v63: the History too
-        if let e = Macros.trash(n) { return say(e, GREYC, 2) }
+        // v68: a macro no recording made gets a row too, so every deleted macro can come back (Save to Library)
+        if !history.rows.contains(where: { $0.macro == n }), let t = Macros.read(n).text,
+           history.add(name: n, recorded: Date(), seconds: 0, text: t, macro: n, raw: nil) == nil { say("cannot write the History, not deleted", ORANGEC, 4); return "cannot write the History, not deleted" }
+        if let e = Macros.trash(n) { say(e, GREYC, 2); return e }
         quick.willDelete(n)
         history.macroDeleted(n)
         Refs.trash(n)
@@ -328,7 +331,8 @@ final class Engine: ObservableObject {
         settings.visualTriggers[n] = nil
         settings.autorun.remove(n)
         if settings.triggers.removeValue(forKey: n) != nil { bindKeys() }                                       // v43: no key left for a macro that is gone
-        settings.save(); say(n + " moved to the trash folder", GREYC, 1.6); changed()
+        settings.save(); say(n + " deleted: it stays in the recorded list, its file in ~/.mantra_macro/trash", GREYC, 3); changed()
+        return nil
     }
     func slotsChanged() { settings.save(); changed() }
 
@@ -347,18 +351,24 @@ final class Engine: ObservableObject {
     // v8: a stored macro is played; when its window stands elsewhere now (or has another size) and AUTO is on, it is
     // recalibrated first, then played from the corrected file
     // v14: "trigger: <name> | <key> | on|off" from the inbox; with only the name, the state is reported
-    func setTrigger(_ n: String, key: String?, on: Bool?) -> (Bool, String) {
+    /// v68: chord = a key he pressed himself for this macro: any key, also one that types
+    func setTrigger(_ n: String, key: String?, on: Bool?, chord: Binding? = nil) -> (Bool, String) {
         guard has(MAC_DIR + "/" + n + ".ahk") else { return (false, "no macro called " + n) }
         var t = settings.triggers[n] ?? Trigger(mods: [], key: "", on: false)
-        if let k = key, !k.isEmpty {
-            let parts = k.lowercased().split(separator: "+").map(String.init)
-            let name = parts.last!, mods = cleanMods(Array(parts.dropLast()))
+        var types = false
+        if chord != nil || key?.isEmpty == false {
+            let parts = (key ?? "").lowercased().split(separator: "+").map(String.init)
+            guard let name = chord?.key ?? parts.last else { return (false, "no key in " + (key ?? "")) }
+            let mods = chord?.mods ?? cleanMods(Array(parts.dropLast()))
+            types = !FnRow.safeTrigger(mods, name)
             guard KeyMap.codes[name] != nil || FnRow.keyForm(name) != nil else {
                 return (false, "no key called " + name + " (f1 … f12, a letter with ctrl/alt/cmd, or " + FnRow.KEYS.map { $0.name }.joined(separator: ", ") + ")")
             }
             // v45: a plain letter would eat his typing; the top-row keys and chords with ctrl, alt or cmd only
-            if !FnRow.safeTrigger(mods, name) { return (false, keyLabel(Binding(mods: mods, key: name)) + " alone would eat your typing: add ctrl, alt or cmd, or use a top-row key") }
-            if let u = settings.usedBy(mods, name, except: nil) { return (false, keyLabel(Binding(mods: mods, key: name)) + " is already " + u) }
+            if types, chord == nil { return (false, keyLabel(Binding(mods: mods, key: name)) + " alone would eat your typing: add ctrl, alt or cmd, or use a top-row key") }
+            let behind = macroBehind(mods, name)
+            if let u = settings.usedBy(mods, name, except: nil) { return (false, keyLabel(Binding(mods: mods, key: name)) + " is already " + u + (behind.map { " (" + $0 + ")" } ?? "")) }
+            if mods.isEmpty, let m = behind { return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + m + " (keypad alone)") }
             if let other = settings.triggers.first(where: { $0.key != n && $0.value.key == name && sameMods($0.value.mods, mods) }) {
                 return (false, keyLabel(Binding(mods: mods, key: name)) + " already plays " + other.key)
             }
@@ -368,7 +378,7 @@ final class Engine: ObservableObject {
         guard !t.key.isEmpty else { return (false, n + " has no key yet: trigger: " + n + " | f1 | on") }
         if !t.on { settings.autorun.remove(n) }                 // v45: off is off (AUTO-RUN keeps a key on, so it goes too)
         settings.triggers[n] = t; settings.save(); bindKeys(); changed()
-        let warn = FnRow.conflicts(t.mods, t.key)
+        let warn = FnRow.conflicts(t.mods, t.key) + (types ? [keyLabel(Binding(mods: t.mods, key: t.key)) + " only plays this macro now, it no longer types"] : [])
         return (true, n + ": " + keyLabel(Binding(mods: t.mods, key: t.key)) + " " + (t.on ? "on" : "off") + (warn.isEmpty ? "" : ". NOTE: " + warn.joined(separator: "; ")))
     }
     // v18 (Marko, 8.11.2026: "load, unload, edit, shortcut key ... only use F keys ... also none"): the top row of the window.
@@ -1044,8 +1054,7 @@ final class Engine: ObservableObject {
             guard let s = self else { return }
             s.capturing = nil
             guard let k = key else { s.bindKeys(); s.say("no key taken, the old one stays", GREYC, 2); s.changed(); return }
-            let r = s.setTrigger(n, key: (mods + [k]).joined(separator: "+"), on: true)
-            s.say(r.1, GREYC, r.0 ? 3 : 4)
+            s.hotkeyPressed(n, mods, k)          // v68: any key
         }
     }
     /// FUNCTION KEYS: a new macro that replaces a key with a top-row function ("Brightness − key to Keyboard backlight down")

@@ -451,7 +451,7 @@ final class KeyRemap {
 
     /// arms exactly these keys (main thread); false when the tap could not be made (no Accessibility)
     @discardableResult func arm(_ list: [Entry]) -> Bool {
-        entries = list.filter { FnRow.safeTrigger($0.mods, $0.key) }
+        entries = list          // v68: what may be a key is decided in Engine.setTrigger
         publish()
         if entries.isEmpty && pads.isEmpty && learning == nil { stopTap(); return true }
         return startTap()
@@ -496,6 +496,7 @@ final class KeyRemap {
         learnTimer?.invalidate()
         learnTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in self?.endLearn([], nil) }
     }
+    func cancelLearn() { endLearn([], nil) }
     private func endLearn(_ mods: [String], _ key: String?) {
         guard let f = learning else { return }
         learning = nil; learnTimer?.invalidate(); learnTimer = nil

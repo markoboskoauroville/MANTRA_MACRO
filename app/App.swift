@@ -50,10 +50,12 @@
 // on the MacBook's own display and never becomes his place.
 // v67 (27.12.2026, Marko: "I dont need [Save Changes] because after everything I type, changes are saved automatically after 2 seconds"):
 // autosave, the lock as an icon in the lower right, no Delete and no Search & replace in the row; the menu-bar item has one width.
+// v68 (27.12.2026, Marko: "Each macro listed there has action buttons: Open ... Run ... Hotkey ... Delete"): four buttons in every row of the
+// LIBRARY (Library.swift); any key of the keyboard can be a macro's key; a deleted macro stays in the recorded list.
 import AppKit
 import SwiftUI
 
-let VERSION = 67
+let VERSION = 68
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

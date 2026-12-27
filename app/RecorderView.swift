@@ -559,7 +559,7 @@ struct MainView: View {
             }
             Text("KEY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off).fixedSize()
             Picker("", selection: sel) {
-                ForEach(choices, id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
+                ForEach(choices, id: \.self) { (k: String) in Text(k == cur && !k.isEmpty ? keyLabel(e.settings.triggers[n].map { Binding(mods: $0.mods, key: $0.key) }) : keyChoiceLabel(k)).tag(k) }
             }.labelsHidden().pickerStyle(.menu).frame(width: 180).accessibilityIdentifier("macro-key").inRow("key")
             Button(learning ? "Press it now…" : "Press a key…") { e.learnKey(n) }.fixedSize()
                 .help("the next key you press becomes this macro's key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd")
@@ -755,27 +755,26 @@ struct MainView: View {
             .padding(12).background(Color.card)
             List(list, id: \.self) { name in
                 let info = Macros.info(name)
-                Button(action: { chooseMacro(name) }) {
-                    HStack(spacing: 10) {
-                        Image(systemName: e.current == name ? "circle.fill" : "doc.text")
-                            .foregroundColor(e.current == name ? .on : .off).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(.system(size: 13, weight: .medium, design: .monospaced))
-                            Text(info.bad ? "cannot read" : (info.kind + " · "
-                                + (info.kind == "script" ? "\(info.lines) lines" : "\(info.events) events")))
-                                .font(.system(size: 10)).foregroundColor(.off)
-                        }
-                        Spacer()
-                        if e.isAutoRun(name) {
-                            Text("AUTO-RUN").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(.on)
-                        }
-                        Text(keyLabel(e.settings.triggers[name].map {
-                            Binding(mods: $0.mods, key: $0.key)
-                        })).font(.system(size: 10)).foregroundColor(.off)
-                    }
-                    .padding(.vertical, 4).contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    Button(action: { chooseMacro(name) }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: e.current == name ? "circle.fill" : "doc.text")
+                                .foregroundColor(e.current == name ? .on : .off).frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.system(size: 13, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Text(info.bad ? "cannot read" : (info.kind + " · "
+                                    + (info.kind == "script" ? "\(info.lines) line" + (info.lines == 1 ? "" : "s") : "\(info.events) events")))
+                                    .font(.system(size: 10)).foregroundColor(.off)
+                            }
+                            Spacer(minLength: 0)
+                            if e.isAutoRun(name) {
+                                Text("AUTO-RUN").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(.on).fixedSize()
+                            }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(name)
+                    libraryButtons(name)
                 }
-                .buttonStyle(.plain)
+                .padding(.vertical, 4)
                 .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
@@ -786,6 +785,36 @@ struct MainView: View {
                 }
             }
         }
+    }
+
+    /// v68: Open, Run / Stop, Hotkey, Delete: the same widths in every row, so they stand under each other (Library.swift)
+    private func libraryButtons(_ n: String) -> some View {
+        let runs = e.isRunning(n), waits = e.capturing == "learn:" + n, t = e.settings.triggers[n]
+        let key = t.map { keyLabel(Binding(mods: $0.mods, key: $0.key)) }
+        return HStack(spacing: 8) {
+            rowButton("open", n, "Open", 60, .sand, "opens it in the editor (MACRO)") { chooseMacro(n) }
+            rowButton("run", n, runs ? "Stop" : "Run", 60, runs ? .on : .sand, runs ? "it runs: a click stops it" : "runs it now") { tell(e.libraryRun(n)) }
+            rowButton("hotkey", n, waits ? "Press a key…" : key ?? "Hotkey", 190, waits ? .on : key == nil || t?.on != true ? .off : .sand,
+                      waits ? "press any key or combination; Esc keeps the old one, a click here takes the key away"
+                          : (key.map { $0 + (t?.on == true ? " plays it. " : " is switched off. ") } ?? "no key yet. ") + "A click waits for a new key") { e.hotkeyClick(n) }
+            rowButton("delete", n, "Delete…", 72, .sand, "asks first; it stays in the recorded list") { askLibraryDelete(n) }
+        }
+    }
+    private func rowButton(_ kind: String, _ n: String, _ title: String, _ width: CGFloat, _ color: Color, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundColor(color).lineLimit(1).truncationMode(.middle)
+                .padding(.horizontal, 6).frame(width: width, height: 28)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).accessibilityIdentifier("library-" + kind).inRow("library-" + kind + ":" + n)
+    }
+    private func askLibraryDelete(_ n: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "Delete " + n + " from the Library?"
+        a.informativeText = Engine.DELETE_SAYS
+        a.addButton(withTitle: "Delete"); a.addButton(withTitle: "Cancel")
+        if a.runModal() == .alertFirstButtonReturn { tell(e.libraryDelete(n)) }
     }
 
     // MARK: v63, HISTORY; v66: under the open macro (Marko: "One is Macro, and this is something I recorded at this moment or before")
@@ -917,7 +946,7 @@ struct MainView: View {
             }
             Spacer()
             if showLibrary {
-                Text("A click opens a macro in MACRO")
+                Text(e.note).lineLimit(1).truncationMode(.middle)          // v68: a key refused, a macro deleted: said here too
             } else {
                 TextField("Search the text", text: $search).frame(width: 210).onSubmit { code.find(search, next: true) }
                 Text(duration).font(.system(size: 11, design: .monospaced))

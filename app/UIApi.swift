@@ -24,6 +24,7 @@
 //                                      brings another macro; GET /ui: save_state (unsaved, saved)
 //   POST /ui/name {name}               v66: typed into the name box and the box left; /ui/new: New macro; /ui/library-open {macro}: a click
 //                                      in the Library; GET /ui: name, name_box
+//   GET  /ui/library, POST /ui/library/open|run|hotkey|delete {name}   v68: the buttons of a LIBRARY row (Library.swift)
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -96,6 +97,7 @@ enum UIApi {
         guard let d = NSApp.delegate as? AppDelegate, let w = d.window else { return (["ok": false, "error": "no window yet"], 409) }
         func ask(_ op: String) { UIApi.ask(j.merging(["op": op]) { $1 }) }
         switch (method, path) {
+        case (_, _) where path == "/ui/library" || path.hasPrefix("/ui/library/"): return LibraryApi.api(method, path, j)          // v68
         case ("POST", "/ui/open"):
             if NSApp.isHidden { NSApp.unhideWithoutActivation() }
             d.place(test: j["display"] as? String != "saved")       // v65: only a closed window; one on the screen is never moved
