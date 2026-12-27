@@ -23,7 +23,7 @@
 #     next-display previous-display; display = number or name part ("BenQ", "MacBook")
 #   macro win-minimize|win-maximize|win-restore|win-top|win-bottom "<title>"
 #   macro layout new|save|run|delete "<name>"  /  macro layout list   every visible window's place, brought back (opens missing apps) (v21)
-#   macro quick list | quick assign <key> "<name>" [--overwrite] | quick run <key> | quick alone [on|off]   the 16 keypad keys, ⌃⌥⌘ + key (v59), alone (v60)
+#   macro quick list | quick assign <key> "<name>" [--overwrite] | quick run <key> | quick alone [on|off|numpad|row]   the 16 keypad keys, ⌃⌥⌘ + key (v59), alone (v60)
 #   macro trigger "<name>" [key] [on|off]   that macro's own key (f1, ctrl+alt+k) on or off; no key/state = report (v14)
 #   macro fn <function>             do what a top-row key does: brightness-down|up, screen-brightness-down|up (the Mac screen), external-brightness-down|up (every attached external monitor, DDC), keyboard-light-down|up|max|off, mission-control,
 #     launchpad, spotlight, dictation, do-not-disturb, previous, play-pause, next, mute, volume-down|up (v45); macro fn-list
