@@ -521,9 +521,9 @@ struct MainView: View {
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { playShown() }
-            transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec) { e.toggleRecording() }
-            transportButton("Stop", "stop.fill", .sand) { e.stopAll() }
+            transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { playShown() }.inRow("play")
+            transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec) { e.toggleRecording() }.inRow("record")
+            transportButton("Stop", "stop.fill", .sand) { e.stopAll() }.inRow("stop")
             categoryMenu("Mouse", "cursorarrow.motionlines") {
                 Button("Click") { beginNewAction("MouseClick \"Left\", 100, 100", blank: true) }
                 Button("Double click") { beginNewAction("MouseClick \"Left\", 100, 100, 2", blank: true) }
@@ -531,25 +531,25 @@ struct MainView: View {
                 Button("Move mouse") { beginNewAction("MouseMove 0, 0, 0, 0, 50, 0", blank: true) }
                 Button("Drag mouse") { beginNewAction("MouseClickDrag \"Left\", 100, 100, 300, 300", blank: true) }
                 Button("Mouse wheel") { beginNewAction("Send \"{WheelDown 3}\"") }
-            }
+            }.inRow("mouse")
             categoryMenu("Text/key", "keyboard") {
                 Button("Type text") { beginNewAction("SendText \"text\"", blank: true) }
                 Button("Key press") { beginNewAction("Send \"A\"", blank: true) }
                 Button("Shortcut") { beginNewAction("Send \"^c\"", blank: true) }
                 Button("Set clipboard") { beginNewAction("A_Clipboard := \"text\"") }
-            }
+            }.inRow("text")
             categoryMenu("Wait", "clock") {
                 Button("Wait") { beginNewAction("Sleep 1000") }
                 Button("Wait for image") { beginNewAction("WaitImage \"button.png\", 10") }
                 Button("Wait for text") { beginNewAction("WaitText \"text\", 10") }
                 Button("Wait for window") { beginNewAction("WinWaitActive \"App\", , 10") }
-            }
+            }.inRow("wait")
             categoryMenu("Image/OCR", "viewfinder") {
                 Button("Click image") { beginNewAction("ClickImage \"button.png\"") }
                 Button("Click text") { beginNewAction("ClickText \"text\", 10") }
                 Button("Find text") { beginNewAction("FindText(\"text\")") }
                 Button("Snap button") { e.snap("") { file in if let file { beginNewAction("ClickImage \"\(file)\"") } } }
-            }
+            }.inRow("image")
             categoryMenu("Misc", "ellipsis.circle") {
                 Button("Activate window") { beginNewAction("WinActivate \"App\"") }
                 Button("Run app or command") { beginNewAction("Run \"open -a App\"") }
@@ -561,12 +561,12 @@ struct MainView: View {
                         Button(FnRow.function(f)?.label ?? f) { beginNewAction("FnKey \"" + f + "\"") }
                     }
                 }
-            }
+            }.inRow("misc")
             Spacer()
-            lockButton
-            toolbarButton("Delete ⌫") { code.deleteSelection() }
-            toolbarButton("Search & replace") { showReplace = true }
-            quickMenu
+            lockButton.inRow("lock")
+            toolbarButton("Delete ⌫") { code.deleteSelection() }.inRow("delete")
+            toolbarButton("Search & replace") { showReplace = true }.inRow("replace")
+            quickMenu.inRow("quick")
             keypadSwitch
         }
         .padding(.horizontal, 12).frame(height: 62)
@@ -619,11 +619,11 @@ struct MainView: View {
     private var keypadSwitch: some View {
         let on = e.settings.keypadAlone
         return Button(action: { e.setKeypadAlone(!on) }) {
-            VStack(spacing: 3) {
+            HStack(spacing: 6) {          // v61: the word beside the switch, both on the row's middle line (Marko: "always align buttons")
                 Capsule().fill(on ? Color.on : .white).frame(width: 30, height: 16)
-                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.ground).frame(width: 12, height: 12).padding(2) }
-                Text("KEYPAD").font(.system(size: 8, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .white)
-            }.fixedSize().contentShape(Rectangle())
+                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.ground).frame(width: 12, height: 12).padding(2) }.inRow("switch")
+                Text("KEYPAD").font(.system(size: 12, weight: .semibold)).foregroundColor(on ? .on : .white).inRow("word")
+            }.fixedSize().frame(minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(on ? "KEYPAD ALONE is on: a keypad key with a macro runs it by itself and does not type" : "KEYPAD ALONE is off: the keypad types; ⌃⌥⌘ and the key run a macro")

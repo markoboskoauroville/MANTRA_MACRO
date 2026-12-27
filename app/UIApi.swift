@@ -10,7 +10,8 @@
 //   POST /ui/double-click {line}, /ui/sleep {ms, all}   v61: the Sleep dialog of that line, and its OK
 //   POST /ui/close-dialog              closes the dialog (a capture that waits in it is cancelled)
 //   POST /ui/reset                     the window shows the player's macro again
-//   GET /ui                            v60: version, quick_keys ("7 8"), keypad_alone, update_status, unsaved, shown_macro
+//   GET /ui                            v60: version, quick_keys ("7 8"), keypad_alone, update_status, unsaved, shown_macro;
+//                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //                                      POST /ui/load {macro}: a stored macro into the player
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
@@ -25,8 +26,21 @@ final class UIBridge: ObservableObject {
     var unsaved = false                      // v60: changes in the window that are in no file
     weak var code: CodeText?                     // v61: the text editor of the window
     var dialogOpen = false, dirty = false
+    var row: [String: CGRect] = [:]              // v61: where each control of the command row stands (points in the window, y down)
     var command: [String: Any] = [:]
     func send(_ c: [String: Any]) { command = c; seq += 1 }
+}
+
+/// v61: the smallest width of the window: the command row whole, also while recording with 16 key signs (it needs 1247)
+let ROW_WIDTH: CGFloat = 1250
+
+extension View {
+    /// v61: a control of the command row tells its place, so a test can see that all stand on one middle line
+    func inRow(_ name: String) -> some View {
+        background(GeometryReader { g in
+            Color.clear.onAppear { UIBridge.shared.row[name] = g.frame(in: .global) }.onChange(of: g.frame(in: .global)) { UIBridge.shared.row[name] = $0 }
+        })
+    }
 }
 
 /// v60: the version as the bundle says it (build.sh writes it there from VERSION)
@@ -96,7 +110,8 @@ enum UIApi {
             return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
-                     "keypad_alone": e.settings.keypadAlone], 200)
+                     "keypad_alone": e.settings.keypadAlone,
+                     "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)
         default:
             return (["error": "no such route"], 404)
         }

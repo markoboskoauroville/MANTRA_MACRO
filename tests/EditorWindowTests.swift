@@ -15,11 +15,35 @@ import SwiftUI
         let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
         let M = "Sleep 100 ; one\nClick 1, 2\n\n    Sleep 2000\nSend \"Sleep 5\"\nSleep 30\n"
         Macros.write("three", M); Macros.write("wrong", "Sleep 100\n")
-        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1100, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: ROW_WIDTH, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = NSHostingView(rootView: MainView(close: {}, quit: {}, edit: { _ in }, docs: {}))
         w.orderFrontRegardless(); spin(0.6)
         guard let c = UIBridge.shared.code else { print("FAIL no editor"); exit(1) }
         func open(_ n: String) { ui(["op": "reset"]); ui(["op": "preview", "macro": n]) }
+
+        func shot(_ end: String) {
+            guard let p = ProcessInfo.processInfo.environment["SHOT"], let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p + end))
+        }
+        // the command row at the window's smallest width (ROW_WIDTH): one middle line, nothing over another, nothing cut
+        func row(_ state: String) {
+            let r = UIBridge.shared.row.sorted { $0.value.minX < $1.value.minX }, mids = r.map { $0.value.midY }
+            ok(r.count == 14, "\(state): 14 controls in the row (\(r.count))")
+            ok((mids.max() ?? 0) - (mids.min() ?? 0) <= 1, "\(state): one middle line " + r.map { "\($0.key) \($0.value.midY)" }.joined(separator: ", "))
+            ok(zip(r, r.dropFirst()).allSatisfy { $0.value.maxX <= $1.value.minX + 0.5 }, "\(state): no control over another")
+            ok((r.first?.value.minX ?? -1) >= 11.5 && (r.last?.value.maxX ?? 9999) <= ROW_WIDTH - 11.5, "\(state): inside the window, \(r.first?.value.minX ?? -1) to \(r.last?.value.maxX ?? -1)")
+            ok((UIBridge.shared.row["record"]?.width ?? 0) >= (state.hasPrefix("recording") ? 121 : 75), "\(state): Record has the room of its words")
+            let first = r.first?.value.minX ?? 0, last = r.last?.value.maxX ?? 0, b = UIBridge.shared.row
+            let gaps = zip(r, r.dropFirst()).map { (x, y) -> String in y.key + " " + String(Int((y.value.minX - x.value.maxX).rounded())) }
+            print("     needs", Int(last - first + 24.99), "of", Int(w.frame.width), "record", Int(b["record"]?.width ?? 0), "quick", Int(b["quick"]?.width ?? 0), "gaps", gaps.joined(separator: ", "))
+        }
+        row("plain"); ui(["op": "lock", "on": true]); row("locked"); ui(["op": "lock", "on": false])
+        Engine.shared.recording = true; Engine.shared.changed(); spin(0.8); row("recording"); shot(".recording.png")
+        Engine.shared.recording = false; Engine.shared.changed(); spin(0.3)
+        for k in QuickKeys.KEYS { _ = Engine.shared.quick.assign(k.id, "three", overwrite: true) }          // the widest Quick assign: 16 signs in two lines
+        ui(["op": "preview", "macro": "three"]); Engine.shared.changed(); spin(0.5); row("16 key signs")
+        Engine.shared.recording = true; Engine.shared.changed(); spin(0.5); row("recording, 16 key signs"); shot(".widest.png")
+        Engine.shared.recording = false; Engine.shared.changed(); spin(0.3)
 
         open("wrong")
         ok(c.text == "Sleep 100\n", "the macro stands in the text as it is written")

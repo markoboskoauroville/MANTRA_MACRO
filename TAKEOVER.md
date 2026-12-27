@@ -5,6 +5,8 @@ goes through `CodeText.write`: one undo step, refused by the LOCK), `app/SyntaxF
 `Script.fix` = the right line; it only proposes, the app's own parser judges). LOCK = `editorLocked` in settings.json. A double click on a
 Sleep line opens its dialog with "Change all sleeps"; other dialogs: menu Record and Edit > Dialog for this line. Tests:
 `sh tests/run_editor_tests.sh` (no screen, own home folder) and `python3 tests/test_editor.py` (the installed app, over /ui, no real key).
+The command row: every control has `.inRow(name)`, `GET /ui` gives `row` (x, w, mid); the window test wants one middle line and nothing cut
+at `ROW_WIDTH` (1250, the window's smallest width; v60 had 1100). A new control in the row: `.inRow`, then the test says if it fits.
 
 **tools/guard.py, 25.12.2026 (VG3, no new app version).** A guard does not begin while Vox records or writes: `wait_vox` asks 127.0.0.1:8865/debug/state, wants 1 s of idle after a take, waits 120 s at most (measured: longest of 392 takes 98 s), then begins. GUARD_VOX=0 = no wait, only for tests of Vox itself. Vox not running costs nothing. Test: `python3 tests/test_vox_wait.py` (fake servers, 15 s).
 

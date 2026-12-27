@@ -214,11 +214,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             quit: { DispatchQueue.main.async { NSApp.terminate(nil) } },
                             edit: { EditorWindow.show($0) },
                             docs: { DocsWindow.show() })
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: ROW_WIDTH, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "Macro Recorder (Mantra)"; window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
-        window.minSize = NSSize(width: 1100, height: 480)          // v60: the command row whole
+        window.minSize = NSSize(width: ROW_WIDTH, height: 480)
         window.backgroundColor = GROUND
         window.center()
         window.level = e.settings.onTop ? .floating : .normal
