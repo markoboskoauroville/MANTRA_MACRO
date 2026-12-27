@@ -182,18 +182,18 @@ enum ActionForms {
         return nil
     }
 
+    /// Sleep 500   ·   Sleep(500)
+    static func sleep(_ value: String) -> String? {
+        let a = ArgList.split(value)
+        return a.args.count == 1 && isNum(a.args[0]) ? a.args[0].trimmedWS : nil
+    }
+
     /// SendText "text"
     static func text(_ value: String) -> String? { single(value) }
 }
 
-/// holds the one key monitor of the script view, so the window can be built again without a second one
-final class KeyMonitorBox {
-    var token: Any?
-    deinit { if let t = token { NSEvent.removeMonitor(t) } }
-}
-
 private enum ActionEditorKind: Equatable {
-    case mouseMove, mouseClick, mouseDrag, wheel, keyPress, text, generic
+    case mouseMove, mouseClick, mouseDrag, wheel, keyPress, text, sleep, generic
 
     static func from(_ row: ActionRow) -> ActionEditorKind {
         switch row.action.lowercased() {
@@ -203,6 +203,7 @@ private enum ActionEditorKind: Equatable {
         case "send":
             if ActionForms.wheel(row.value) != nil { return .wheel }
             return ActionForms.key(row.value) != nil ? .keyPress : .generic
+        case "sleep": return ActionForms.sleep(row.value) != nil ? .sleep : .generic
         case "sendtext": return ActionForms.text(row.value) != nil ? .text : .generic
         default: return .generic
         }
@@ -216,6 +217,7 @@ private enum ActionEditorKind: Equatable {
         case .wheel: return "Mouse wheel"
         case .keyPress: return "Key press"
         case .text: return "Text"
+        case .sleep: return "Sleep"
         case .generic: return "Action"
         }
     }
@@ -229,8 +231,10 @@ struct MainView: View {
     var edit: (String) -> Void
     var docs: () -> Void
 
-    @State private var rows: [ActionRow] = []
-    @State private var selected: Int?
+    @StateObject private var code = CodeText()           // v61: the text is the script
+    private var rows: [ActionRow] { code.rows }          // its lines, read only; id = line index from 0
+    /// the line of the caret, when something stands on it
+    private var selected: Int? { code.rows.first { $0.id == code.caretLine - 1 }?.id }
     @State private var search = ""
     @State private var replace = ""
     @State private var showReplace = false
@@ -238,7 +242,6 @@ struct MainView: View {
     @State private var showMacroBrowser = false
     @State private var showMacroPicker = false
     @FocusState private var macroFieldFocused: Bool
-    @State private var keyMonitor: KeyMonitorBox?
     @State private var dirty = false
     @State private var previewing = false
     @State private var previewAt = Date()
@@ -246,7 +249,9 @@ struct MainView: View {
     @State private var editingAction: Int?
     @State private var insertAfter: Int?
     @State private var editBaseline = ""
-    @State private var lastInserted: Int?
+    @State private var applying = false
+    @State private var sleepMs = ""
+    @State private var allSleeps = false                 // ME2: never remembered, off at every opening
     @State private var captureNote = ""
     @State private var editorKind: ActionEditorKind = .generic
     @State private var editAction = ""
@@ -275,15 +280,6 @@ struct MainView: View {
         e.current ?? Macros.list().first ?? "New Macro"
     }
 
-    private func matchesSearch(_ row: ActionRow) -> Bool {
-        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return q.isEmpty || (row.action + " " + row.value + " " + row.label + " " + row.comment).localizedCaseInsensitiveContains(q)
-    }
-
-    private var displayed: [ActionRow] {
-        rows.filter { matchesSearch($0) }
-    }
-
     private var duration: String {
         var ms = 0.0
         for row in rows where row.action.lowercased() == "sleep" {
@@ -307,9 +303,24 @@ struct MainView: View {
         }
         .foregroundColor(.sand)
         .onAppear {
+            bridge.code = code
             reload()
-            installKeys()
             bridge.shown = shownMacro
+            code.locked = e.settings.editorLocked
+            code.changed = {
+                dirty = true
+                if !applying && actionEditorOpen { closeEditor() }          // he types in the text: a dialog over an older line goes
+            }
+            code.caretMoved = {
+                guard !applying, actionEditorOpen else { return }
+                let line = code.caretLine
+                applyEdit(); closeEditor()
+                applying = true; code.setCaret(line: line, scroll: false); applying = false
+            }
+            code.doubleClicked = { n in
+                if let row = code.rows.first(where: { $0.id == n - 1 }), ActionEditorKind.from(row) == .sleep { beginActionEdit(row) }
+            }
+            code.refused = { e.say("the text is locked: press LOCK to change it", ORANGEC, 2) }
         }
         .onChange(of: e.tick) { _ in if !dirty && !actionEditorOpen { reload() } }
         .onChange(of: e.current) { _ in
@@ -318,6 +329,9 @@ struct MainView: View {
         }
         .onChange(of: shownMacro) { bridge.shown = $0 }          // v60: the door tells the same
         .onChange(of: dirty || actionEditorOpen) { bridge.unsaved = $0 }
+        .onChange(of: dirty) { d in bridge.dirty = d }
+        .onChange(of: actionEditorOpen) { o in bridge.dialogOpen = o }
+        .onChange(of: search) { q in code.find(q, next: false) }
         .onChange(of: bridge.seq) { _ in runBridge(bridge.command) }
         .frame(minWidth: 760, minHeight: 480)
     }
@@ -338,10 +352,10 @@ struct MainView: View {
             }
             Menu("Record and Edit") {
                 Button("Start recording") { e.toggleRecording() }
-                Button("Edit selected action") { editCurrent() }
+                Button("Dialog for this line…") { editCurrent() }
                 Button("Add action") { beginNewAction("Send \"\"") }
-                Button("Move line up (⌥↑)") { moveSelected(-1) }
-                Button("Move line down (⌥↓)") { moveSelected(1) }
+                Button("Move line up (⌥↑)") { code.moveLine(-1) }
+                Button("Move line down (⌥↓)") { code.moveLine(1) }
                 Divider()
                 Button("Define hotkey…") { e.captureKey("record") }
             }
@@ -549,14 +563,32 @@ struct MainView: View {
                 }
             }
             Spacer()
-            toolbarButton("Edit") { editCurrent() }
-            toolbarButton("Delete ⌫") { deleteSelection() }
+            lockButton
+            toolbarButton("Delete ⌫") { code.deleteSelection() }
             toolbarButton("Search & replace") { showReplace = true }
             quickMenu
             keypadSwitch
         }
         .padding(.horizontal, 12).frame(height: 62)
         .background(Color.card.opacity(0.7))
+    }
+
+    // MARK: v61, LOCK (Marko, 27.12.2026: "Instead of edit button, make a lock. When I press lock, I cannot change anything in text")
+
+    private var lockButton: some View {
+        Button(action: setLock) {
+            Label(code.locked ? "Locked" : "Lock", systemImage: code.locked ? "lock.fill" : "lock.open").font(.system(size: 12, weight: .semibold))
+                .foregroundColor(code.locked ? .on : .white).frame(minWidth: 76, minHeight: 32)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+        }
+        .buttonStyle(.plain)
+        .help(code.locked ? "the text is locked; press to change it again" : "press to lock the text: nothing in it can change")
+        .accessibilityIdentifier("lock").accessibilityValue(code.locked ? "on" : "off")
+    }
+    private func setLock() {
+        if !code.locked { applyEdit(); closeEditor() }
+        code.locked.toggle()
+        e.settings.editorLocked = code.locked; e.settings.save()
     }
 
     // MARK: v59, QUICK ASSIGN (Marko, 27.12.2026: "drop-down menu in the far right in the line of commands"): the 16 keypad keys
@@ -599,7 +631,7 @@ struct MainView: View {
     }
 
     private func quickAssign(_ k: QuickKeys.Key) {
-        if e.recording { _ = e.stopRecording(); if e.current == nil { rows = RecorderRows.parse(e.text ?? "") } }
+        if e.recording { _ = e.stopRecording(); if e.current == nil { code.load(e.text ?? "") } }
         if !previewing && (dirty || e.current == nil) {          // what the window shows is what is stored: saved first
             guard !rows.isEmpty else { e.say("record or open a macro first", ORANGEC, 3); return }
             if e.current == nil && (macroName.trimmingCharacters(in: .whitespaces).isEmpty || Macros.exists(Macros.clean(macroName))) {
@@ -689,9 +721,9 @@ struct MainView: View {
             }
             if showReplace || !search.isEmpty || dirty {
                 HStack {
-                    TextField("Find", text: $search).frame(width: 180)
+                    TextField("Find", text: $search).frame(width: 180).onSubmit { code.find(search, next: true) }
                     TextField("Replace", text: $replace).frame(width: 180)
-                    Button("Replace in values/comments") { replaceAll() }
+                    Button("Replace all") { replaceAll() }
                     Spacer()
                     if dirty { Button("Save changes") { save() } }
                 }
@@ -701,59 +733,15 @@ struct MainView: View {
     }
 
     private var scriptList: some View {
-        let depths = RecorderRows.depths(rows)
-        let gutter = CGFloat(max(2, String(rows.count).count)) * 8 + 26
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { pair in
-                        scriptLine(pair.element, pair.offset + 1, depths[pair.offset], gutter)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            .background(alignment: .leading) {
-                HStack(spacing: 0) {
-                    Color.black.opacity(0.28).frame(width: gutter)
-                    Color.slate.frame(width: 1)
-                }
-            }
-            .background(Color.ground)
+        CodeEditorView(code: code)
             .overlay {
-                if displayed.isEmpty && !e.recording {
+                if code.text.isEmpty && !e.recording {
                     VStack(spacing: 8) {
                         Image(systemName: "record.circle").font(.system(size: 38)).foregroundColor(.off)
-                        Text(rows.isEmpty ? "Record a new macro or add an action." : "No matching actions.")
-                            .foregroundColor(.off)
-                    }
+                        Text("Record a new macro, or write one here.").foregroundColor(.off)
+                    }.allowsHitTesting(false)
                 }
             }
-            .onChange(of: selected) { value in
-                if let value { proxy.scrollTo(value) }
-                selectionChanged(value)
-            }
-            .onChange(of: actionEditorOpen) { _ in
-                // the editor takes room from the list: the selected line stays in view
-                DispatchQueue.main.async { if let id = selected { proxy.scrollTo(id) } }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func scriptLine(_ row: ActionRow, _ number: Int, _ depth: Int, _ gutter: CGFloat) -> some View {
-        if matchesSearch(row) {
-            CodeLineView(number: number, gutter: gutter, row: row, depth: depth, selected: selected == row.id,
-                         editing: actionEditorOpen && editingAction == row.id)
-                .simultaneousGesture(TapGesture().onEnded {
-                    NSApp.keyWindow?.makeFirstResponder(nil)      // the arrow keys belong to the list again, not to a field of the editor
-                    selected = row.id
-                })
-                .highPriorityGesture(TapGesture(count: 2).onEnded {
-                    NSApp.keyWindow?.makeFirstResponder(nil)
-                    selected = row.id
-                    beginActionEdit(row)
-                })
-        }
     }
 
     private var statusBar: some View {
@@ -767,11 +755,14 @@ struct MainView: View {
             if dirty && !showMacroBrowser { Text("· unsaved").foregroundColor(.amber) }
             if e.recording { Text("· recording \(e.pending ?? "")").foregroundColor(.rec) }
             if e.playing { Text("· playing \(e.playName)").foregroundColor(.on) }
+            if !showMacroBrowser, let why = code.problems[code.caretLine] {
+                Text("! line \(code.caretLine): \(why)" + (code.locked ? "" : "  ·  Tab corrects it")).foregroundColor(.amber).lineLimit(1)
+            }
             Spacer()
             if showMacroBrowser {
                 Text("Type above to filter · pick a macro to load").font(.system(size: 11))
             } else {
-                TextField("Search actions", text: $search).frame(width: 210)
+                TextField("Search the text", text: $search).frame(width: 210).onSubmit { code.find(search, next: true) }
                 Text(duration).font(.system(size: 11, design: .monospaced))
             }
         }
@@ -795,7 +786,7 @@ struct MainView: View {
                 Text(editorHeading).font(.system(size: 11, weight: .bold, design: .monospaced))
                 Spacer()
                 if editingAction != nil {
-                    Text("click another line to edit it · what you changed here is applied as you leave the line")
+                    Text("what you changed here is applied as you leave the line")
                         .font(.system(size: 10)).foregroundColor(.off)
                 }
             }
@@ -819,6 +810,14 @@ struct MainView: View {
     @ViewBuilder
     private var actionEditorFields: some View {
         switch editorKind {
+        case .sleep:
+            HStack(alignment: .bottom, spacing: 14) {
+                editorField("Milliseconds") { TextField("1000", text: $sleepMs).frame(width: 120).accessibilityIdentifier("sleep-ms") }
+                if editingAction != nil {
+                    Toggle("Change all sleeps", isOn: $allSleeps).toggleStyle(.checkbox).accessibilityIdentifier("all-sleeps")
+                        .help("every Sleep of this macro gets this time")
+                }
+            }
         case .mouseMove:
             Text("The mouse jumps to the start, then moves to the end over the duration. Leave the start empty to move straight to the end.")
                 .font(.system(size: 11)).foregroundColor(.off)
@@ -1142,6 +1141,8 @@ struct MainView: View {
             if keyOption == "Key up" { return ("Send", ArgList.quote("{\(bare) up}")) }
             if isExpression { return ("Send", ArgList.quote(String(repeating: name, count: count))) }
             return ("Send", ArgList.quote(count > 1 ? "{\(name) \(count)}" : "{\(name)}"))
+        case .sleep:
+            return ("Sleep", sleepMs.trimmedWS)
         case .text:
             return ("SendText", ArgList.quote(actionText))
         case .generic:
@@ -1151,7 +1152,7 @@ struct MainView: View {
 
     private func signature() -> String {
         let c = composed()
-        return [c.action, c.value, editLabel, editComment].joined(separator: "\u{1}")
+        return [c.action, c.value, editLabel, editComment, allSleeps ? "all" : ""].joined(separator: "\u{1}")
     }
 
     private var editorValid: Bool {
@@ -1165,6 +1166,7 @@ struct MainView: View {
         case .mouseDrag: return n(mouseStartX) && n(mouseStartY) && n(mouseEndX) && n(mouseEndY)
         case .wheel: return (Int(wheelAmount.trimmedWS) ?? 0) > 0
         case .keyPress: return !keyName.trimmedWS.isEmpty
+        case .sleep: return (Double(sleepMs.trimmedWS) ?? -1) >= 0
         case .text: return editingAction != nil || !actionText.isEmpty
         case .generic: return !editAction.trimmedWS.isEmpty
         }
@@ -1191,41 +1193,39 @@ struct MainView: View {
             return false
         }
         let c = composed()
+        let made = ActionRow(id: 0, source: (c.action + " " + c.value).trimmedWS, action: c.action, value: c.value, label: editLabel, comment: editComment).rendered
+        var ls = code.lines
+        let line: Int                                // from 0, where the caret stands afterwards
         if let id = editingAction {
-            guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
-            rows[index].action = c.action
-            rows[index].value = c.value
-            rows[index].source = (c.action + " " + c.value).trimmedWS
-            rows[index].label = editLabel
-            rows[index].comment = editComment
+            guard id < ls.count else { return false }
+            line = id
+            ls[id] = String(ls[id].prefix { $0 == " " || $0 == "\t" }) + made
         } else {
-            let id = (rows.map(\.id).max() ?? -1) + 1
-            let row = ActionRow(id: id, source: (c.action + " " + c.value).trimmedWS, action: c.action, value: c.value,
-                                label: editLabel, comment: editComment)
-            if let after = insertAfter, let index = rows.firstIndex(where: { $0.id == after }) { rows.insert(row, at: index + 1) }
-            else { rows.append(row) }
-            lastInserted = id
+            // a new line goes under the line of the caret; an empty line is used up
+            let at = min(insertAfter ?? ls.count - 1, ls.count - 1)
+            let indent = String(ls[at].prefix { $0 == " " || $0 == "\t" })
+            if ls[at].trimmedWS.isEmpty { line = at; ls[at] = indent + made } else { line = at + 1; ls.insert(indent + made, at: line) }
+            if line == ls.count - 1 { ls.append("") }
         }
+        var text = ls.joined(separator: "\n")
+        if editorKind == .sleep && allSleeps { text = Script.allSleeps(text, to: c.value) }
+        applying = true
+        let done = code.writeAll(text)               // one undo step
+        if done { code.setCaret(line: line + 1, col: (code.lines[line] as NSString).length) }
+        applying = false
+        guard done else { return false }
         editBaseline = signature()
-        dirty = true
         return true
     }
 
     private func commitActionEdit() {
-        lastInserted = nil
-        let isNew = editingAction == nil
         applyEdit()
-        let added = lastInserted
         closeEditor()
-        if isNew, let added { selected = added }
-    }
-
-    private func selectionChanged(_ value: Int?) {
-        guard actionEditorOpen, let value, value != editingAction, let row = rows.first(where: { $0.id == value }) else { return }
-        beginActionEdit(row)                         // applies the line it leaves, then shows this one
+        code.view.window?.makeFirstResponder(code.view)
     }
 
     private func beginActionEdit(_ given: ActionRow) {
+        guard !code.locked else { code.refused?(); return }
         applyEdit()
         InputCapture.shared.cancel()
         let row = rows.first(where: { $0.id == given.id }) ?? given
@@ -1239,14 +1239,16 @@ struct MainView: View {
         editLabel = row.label
         editComment = row.comment
         editorKind = ActionEditorKind.from(row)
+        allSleeps = false
         loadFields(row)
         editBaseline = signature()
     }
 
     private func beginNewAction(_ source: String, blank: Bool = false) {
         guard let row = RecorderRows.parse(source + "\n").first else { return }
+        guard !code.locked else { code.refused?(); return }
         applyEdit()
-        let after = selected
+        let after = code.caretLine - 1
         showMacroBrowser = false
         InputCapture.shared.cancel()
         editingAction = nil
@@ -1258,6 +1260,7 @@ struct MainView: View {
         editLabel = ""
         editComment = ""
         editorKind = ActionEditorKind.from(row)
+        allSleeps = false
         loadFields(row)
         if blank { blankFields() }
         editBaseline = signature()
@@ -1284,6 +1287,8 @@ struct MainView: View {
             if let k = ActionForms.key(row.value) { keyName = k.name; keyOption = k.option; keyCount = k.count }
         case .text:
             actionText = ActionForms.text(row.value) ?? ""
+        case .sleep:
+            sleepMs = ActionForms.sleep(row.value) ?? ""
         case .generic:
             break
         }
@@ -1307,39 +1312,14 @@ struct MainView: View {
         }
     }
 
-    // MARK: the keys of the script view (↑ ↓ move the selection, ⌥↑ ⌥↓ move the line, Return edits, Delete removes): one monitor,
-    // only while the recorder window is the key window and no text field has the keyboard, and never while a CAPTURE waits
-
-    private func installKeys() {
-        guard keyMonitor == nil else { return }
-        let box = KeyMonitorBox()
-        box.token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard !InputCapture.shared.armed, !showMacroBrowser, let win = NSApp.keyWindow, win.title == APP_NAME,
-                  !(win.firstResponder is NSText), !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.control) else { return event }
-            let option = event.modifierFlags.contains(.option)
-            switch event.keyCode {
-            case 126: if option { moveSelected(-1) } else { moveSelection(-1) }
-            case 125: if option { moveSelected(1) } else { moveSelection(1) }
-            case 36, 76: guard selected != nil, !actionEditorOpen else { return event }; editCurrent()     // with the editor open Return is its OK
-            case 51, 117: guard selected != nil else { return event }; deleteSelection()
-            default: return event
-            }
-            return nil
-        }
-        keyMonitor = box
-    }
-
     // MARK: the script
 
     private func reload() {
         if previewing && Date().timeIntervalSince(previewAt) < 300 { return }      // a picture of another macro is on show (UIApi)
         previewing = false
-        closeEditor()
-        let before = selected.flatMap { id in rows.firstIndex(where: { $0.id == id }) }
         let text = e.text ?? e.current.flatMap { Macros.read($0).text } ?? (readText(LAST_AHK) ?? "")
-        rows = RecorderRows.parse(text)
-        // the line numbers of the saved text are the new ids: the selection stays on the same line number
-        selected = before.flatMap { $0 < rows.count ? rows[$0].id : nil }
+        if text != code.text { closeEditor() }       // a dialog over a line of the macro that goes
+        code.load(text)                              // the same text again changes nothing: the caret and undo stay
         if !macroFieldFocused {
             macroName = e.current ?? e.pending ?? ""
             showMacroBrowser = false
@@ -1377,7 +1357,6 @@ struct MainView: View {
         macroFieldFocused = false
         showMacroBrowser = false
         showMacroPicker = false
-        selected = nil
         dirty = false
         previewing = false
         reload()
@@ -1395,43 +1374,11 @@ struct MainView: View {
         }
     }
 
-    private func deleteSelection() {
-        guard let selected, let index = rows.firstIndex(where: { $0.id == selected }) else { return }
-        if editingAction == selected { closeEditor() }
-        rows.remove(at: index)
-        // the line below (or the last one) takes the selection, so the arrow keys and Delete can go on
-        self.selected = rows.isEmpty ? nil : rows[min(index, rows.count - 1)].id
-        dirty = true
-    }
-
-    private func moveSelection(_ step: Int) {
-        let list = displayed
-        guard !list.isEmpty else { return }
-        let at = list.firstIndex(where: { $0.id == selected })
-        let next = at.map { min(max($0 + step, 0), list.count - 1) } ?? (step > 0 ? 0 : list.count - 1)
-        selected = list[next].id
-    }
-
-    /// the line moves up or down (⌥↑ ⌥↓, as in a code editor)
-    private func moveSelected(_ step: Int) {
-        guard search.isEmpty, let selected, let index = rows.firstIndex(where: { $0.id == selected }) else { return }
-        let to = index + step
-        guard to >= 0, to < rows.count else { return }
-        rows.swapAt(index, to)
-        dirty = true
-    }
-
     private func replaceAll() {
         guard !search.isEmpty else { return }
         applyEdit()
         closeEditor()
-        for index in rows.indices {
-            rows[index].source = rows[index].source.replacingOccurrences(of: search, with: replace)
-            rows[index].value = rows[index].value.replacingOccurrences(of: search, with: replace)
-            rows[index].label = rows[index].label.replacingOccurrences(of: search, with: replace)
-            rows[index].comment = rows[index].comment.replacingOccurrences(of: search, with: replace)
-        }
-        dirty = true
+        code.writeAll(code.text.replacingOccurrences(of: search, with: replace))
     }
 
     private func save() {
@@ -1442,7 +1389,7 @@ struct MainView: View {
         applyEdit()                                  // what is typed in the editor is part of what is saved
         if e.recording {
             _ = e.stopRecording()
-            if !dirty, let text = e.text { rows = RecorderRows.parse(text) }
+            if !dirty, let text = e.text { code.load(text) }
         }
         let name = Macros.clean(macroName)
         guard !name.isEmpty else {
@@ -1461,12 +1408,12 @@ struct MainView: View {
             e.say("choose that saved macro to edit it, or use a new name", ORANGEC, 3)
             return
         }
-        let result = e.saveScript(name, RecorderRows.render(rows))
-        if let warning = result.warn {
-            e.say(warning, REDC, 4)
+        let result = e.saveScript(name, code.text)
+        if !result.ok {
+            e.say(result.warn ?? "not saved", REDC, 4)
         } else {
             e.current = name
-            e.text = RecorderRows.render(rows)
+            e.text = code.text
             e.settings.current = name
             _ = Slots.autoPlace(&e.settings.slots, name)
             e.settings.save()
@@ -1475,7 +1422,7 @@ struct MainView: View {
             showMacroBrowser = false
             dirty = false
             previewing = false
-            e.say("saved " + name, GREENC, 1.6)
+            if let warning = result.warn { e.say(warning, ORANGEC, 4) } else { e.say("saved " + name, GREENC, 1.6) }
         }
         e.changed()
     }
@@ -1488,8 +1435,7 @@ struct MainView: View {
         e.text = nil
         e.settings.current = nil
         e.settings.save()
-        rows = []
-        selected = nil
+        code.load("")
         previewing = false
         dirty = true
         macroName = Macros.croName()
@@ -1499,14 +1445,7 @@ struct MainView: View {
     }
 
     private func editCurrent() {
-        if let selected, let row = rows.first(where: { $0.id == selected }) {
-            beginActionEdit(row)
-        } else if let first = rows.first {
-            selected = first.id
-            beginActionEdit(first)
-        } else {
-            macroFieldFocused = true
-        }
+        if let id = selected, let row = rows.first(where: { $0.id == id }) { beginActionEdit(row) }
     }
 
     /// PLAY plays what the window shows: with unsaved changes the changed script runs (nothing is written to the file)
@@ -1514,7 +1453,7 @@ struct MainView: View {
         if e.playing || e.recording { e.togglePlay(); return }
         applyEdit()
         if dirty && !rows.isEmpty {
-            e.runScript(RecorderRows.render(rows), selectedName)
+            e.runScript(code.text, selectedName)
         } else {
             e.togglePlay()
         }
@@ -1522,8 +1461,7 @@ struct MainView: View {
 
     private func playFromSelection() {
         applyEdit()
-        guard let selected, let index = rows.firstIndex(where: { $0.id == selected }) else { return playShown() }
-        e.runScript(RecorderRows.render(Array(rows[index...])), selectedName + " · from selected action")
+        e.runScript(code.lines[(code.caretLine - 1)...].joined(separator: "\n"), selectedName + " · from selected action")
     }
 
     // MARK: the window's own API (UIApi.swift): open, show another macro, open a dialog, for screenshots and tests
@@ -1534,9 +1472,9 @@ struct MainView: View {
             let name = c["macro"] as? String ?? ""
             guard let text = Macros.read(name).text else { return }
             closeEditor()
-            rows = RecorderRows.parse(text)
+            code.load(text)
+            code.setCaret(line: 1)
             macroName = name
-            selected = nil
             dirty = false
             showMacroBrowser = false
             previewing = true
@@ -1563,10 +1501,32 @@ struct MainView: View {
         case "select", "edit":
             if previewing { previewAt = Date() }
             let line = (c["line"] as? Int) ?? 0
-            guard line >= 1, line <= rows.count else { return }
-            let row = rows[line - 1]
-            selected = row.id
-            if (c["op"] as? String) == "edit" { beginActionEdit(row) }
+            guard line >= 1, line <= code.lines.count else { return }
+            code.setCaret(line: line)
+            if (c["op"] as? String) == "edit", let row = rows.first(where: { $0.id == line - 1 }) { beginActionEdit(row) }
+        // v61, for tests: a key pressed in the text, the double click on a line, the LOCK, the Sleep dialog
+        case "key":
+            if previewing { previewAt = Date() }
+            // what NSTextView makes of a key: no focus is needed for it, and isEditable (the LOCK) is asked as for a real key
+            for ch in c["chars"] as? String ?? "" {
+                switch ch {
+                case "\t": code.view.doCommand(by: #selector(NSResponder.insertTab(_:)))
+                case "\r", "\n": code.view.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+                case "\u{7f}": code.view.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+                default: code.view.insertText(String(ch), replacementRange: NSRange(location: NSNotFound, length: 0))
+                }
+            }
+        case "play": playShown()
+        case "undo": code.view.undoManager?.undo()
+        case "double-click":
+            code.setCaret(line: c["line"] as? Int ?? 1)
+            code.doubleClicked?(code.caretLine)
+        case "lock": if (c["on"] as? Bool ?? true) != code.locked { setLock() }
+        case "sleep":
+            guard actionEditorOpen, editorKind == .sleep else { return }
+            sleepMs = c["ms"] as? String ?? sleepMs
+            allSleeps = c["all"] as? Bool ?? allSleeps
+            DispatchQueue.main.async { commitActionEdit() }
         case "close-dialog":
             closeEditor()
         default:

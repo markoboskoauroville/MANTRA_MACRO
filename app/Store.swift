@@ -110,6 +110,7 @@ final class Settings {
     var raw: [String: Any] = [:]
     var speed = 1.0, clickDelay = 0.0, ignoreTravel = false
     var autoSmall = true, onTop = false
+    var editorLocked = false               // v61: the LOCK of the script editor
     var autoRecal = true                   // v8: a macro whose window moved is recalibrated before it plays
     var recordMousePaths = false, minMouseMovement = 5.0, mouseSensitivity = 90.0
     var combineText = true, minWaitMs = 500.0
@@ -138,6 +139,7 @@ final class Settings {
         ignoreTravel = (j["ignoreTravel"] as? Bool) ?? false
         autoSmall = (j["autoSmall"] as? Bool) ?? true
         onTop = (j["onTop"] as? Bool) ?? false
+        editorLocked = (j["editorLocked"] as? Bool) ?? false
         autoRecal = (j["autoRecal"] as? Bool) ?? true
         keypadAlone = (j["keypadAlone"] as? Bool) ?? false
         recordMousePaths = (j["recordMousePaths"] as? Bool) ?? false
@@ -187,6 +189,7 @@ final class Settings {
         var j = raw
         j["speed"] = speed; j["clickDelay"] = clickDelay; j["ignoreTravel"] = ignoreTravel
         j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal; j["keypadAlone"] = keypadAlone
+        j["editorLocked"] = editorLocked
         j["current"] = current ?? NSNull()
         j["recordMousePaths"] = recordMousePaths; j["minMouseMovement"] = minMouseMovement
         j["mouseSensitivity"] = mouseSensitivity; j["combineText"] = combineText; j["minWaitMs"] = minWaitMs

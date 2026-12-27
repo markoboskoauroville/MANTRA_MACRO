@@ -2,6 +2,7 @@
 // Marko, 28.11.2026: "I wanted this user interface with all these actions to look like a programming interface, like I'm writing
 // software. In that sense, I'm missing the line numbers, and also I'm missing the color coding, like I'm in some kind of code editor."
 //
+// v61: the text itself is drawn by CodeEditor.swift; here are its colours. Until v60:
 // One row = one script line: a right-aligned dimmed line number in a gutter (it belongs to its row, so it stays aligned when the
 // list scrolls and when a long line wraps over several lines), then the line in a monospaced face, coloured token by token, and
 // indented by the block it is in (Loop / If / While / For / function bodies, by the { and } of the lines above it).
@@ -156,26 +157,19 @@ enum CodeColor {
         return out
     }
 
-    static func piece(_ k: SynToken) -> Text {
-        let t = Text(k.text).font(.system(size: 12, design: .monospaced))
-        switch k.kind {
-        case .command: return t.bold().foregroundColor(Color.synCommand)
-        case .keyword: return t.bold().foregroundColor(Color.synKeyword)
-        case .string: return t.foregroundColor(Color.synString)
-        case .picture: return t.foregroundColor(Color.synPicture)
-        case .number: return t.foregroundColor(Color.synNumber)
-        case .key: return t.foregroundColor(Color.synKey)
-        case .variable: return t.foregroundColor(Color.synVariable)
-        case .punct: return t.foregroundColor(Color.synPunct)
-        case .comment, .label: return t.italic().foregroundColor(Color.off)
-        case .plain: return t.foregroundColor(Color.sand)
+    static func colour(_ k: SynKind) -> Color {
+        switch k {
+        case .command: return .synCommand
+        case .keyword: return .synKeyword
+        case .string: return .synString
+        case .picture: return .synPicture
+        case .number: return .synNumber
+        case .key: return .synKey
+        case .variable: return .synVariable
+        case .punct: return .synPunct
+        case .comment, .label: return .off
+        case .plain: return .sand
         }
-    }
-
-    static func text(_ row: ActionRow) -> Text {
-        var t = Text("")
-        for k in tokens(row) { t = t + piece(k) }
-        return t
     }
 }
 
@@ -195,47 +189,5 @@ extension RecorderRows {
             else if ch == "}" { d -= 1 }
         }
         return d
-    }
-
-    /// the indentation level of every row: the blocks (Loop, If, While, For, function bodies) the line is inside
-    static func depths(_ rows: [ActionRow]) -> [Int] {
-        var out: [Int] = []
-        var depth = 0
-        for r in rows {
-            if r.action.caseInsensitiveCompare("Comment") == .orderedSame { out.append(depth); continue }
-            out.append(r.action.hasPrefix("}") ? max(0, depth - 1) : depth)
-            depth = max(0, depth + braceDelta(r.action + " " + r.value))
-        }
-        return out
-    }
-}
-
-/// one line of the script: the gutter with its number, then the coloured line
-struct CodeLineView: View {
-    let number: Int
-    let gutter: CGFloat
-    let row: ActionRow
-    let depth: Int
-    let selected: Bool
-    let editing: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(String(number))
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundColor(selected ? Color.sand : Color.off)
-                .frame(width: gutter - 8, alignment: .trailing)
-                .padding(.trailing, 8).padding(.vertical, 2)
-            CodeColor.text(row)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 12 + CGFloat(depth) * 18).padding(.trailing, 10).padding(.vertical, 2)
-        }
-        .background(selected ? Color.slate.opacity(0.9) : Color.clear)
-        .overlay(alignment: .leading) { Rectangle().fill(Color.slate).frame(width: 1).offset(x: gutter) }
-        .overlay(alignment: .leading) { Rectangle().fill(editing ? Color.amber : Color.clear).frame(width: 3).offset(x: gutter + 1) }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("line \(number): \(row.rendered)")
     }
 }

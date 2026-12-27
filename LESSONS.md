@@ -422,3 +422,9 @@ click. Now it presses the key around the click or wheel. Proof: tests/test_alt_c
 The guard waited only for still hands, so it began while he spoke. It asks Vox now. Two traps: Vox says idle a moment BEFORE it
 pastes (so 1 s of unbroken idle is wanted after a take), and a wait that was given up must not be asked again after the queue
 (a hung Vox was waited for twice until the test caught it).
+
+## v61: the editor is text (27.12.2026)
+1. The parser stops at its first error: to mark every wrong line, the wrong one is made neutral (its braces stay) and the text read again.
+2. `Click 100 200` and `Send hello` parse: two values side by side join, an unknown name is empty. They are marked from the tree, not the parser.
+3. An open ( swallows the next line, so the parser names the line below: the mark goes to the line that opened it.
+4. `NSTextView.keyDown` types nothing in an app that is not active; `insertText` and `doCommand` do, and still ask `isEditable`.

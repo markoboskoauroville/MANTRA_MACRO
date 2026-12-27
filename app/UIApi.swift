@@ -5,6 +5,9 @@
 //                                      (settings.json is not touched); ends by itself after 5 minutes without a call, or /ui/reset
 //   POST /ui/dialog {kind}             opens the insert dialog: key, click, move, drag, wheel, text, image, waittext, window
 //   POST /ui/select {line} / /ui/edit {line}   selects line N (from 1) / opens its Edit dialog
+//   GET  /ui/text                      v61: the text of the editor, its line numbers as drawn ("!3" = line 3 cannot run), locked
+//   POST /ui/key {chars}               v61: these keys pressed in the text (\t = Tab, \r = Return); /ui/undo; /ui/play; /ui/lock {on}
+//   POST /ui/double-click {line}, /ui/sleep {ms, all}   v61: the Sleep dialog of that line, and its OK
 //   POST /ui/close-dialog              closes the dialog (a capture that waits in it is cancelled)
 //   POST /ui/reset                     the window shows the player's macro again
 //   GET /ui                            v60: version, quick_keys ("7 8"), keypad_alone, update_status, unsaved, shown_macro
@@ -20,6 +23,8 @@ final class UIBridge: ObservableObject {
     @Published var updateStatus = ""         // v60: the updater's short line, beside the version
     var shown: String?                       // v60: the macro the window shows
     var unsaved = false                      // v60: changes in the window that are in no file
+    weak var code: CodeText?                     // v61: the text editor of the window
+    var dialogOpen = false, dirty = false
     var command: [String: Any] = [:]
     func send(_ c: [String: Any]) { command = c; seq += 1 }
 }
@@ -65,6 +70,7 @@ enum UIApi {
             w.orderOut(nil)
             return (["ok": true], 200)
         case ("POST", "/ui/preview"), ("POST", "/ui/dialog"), ("POST", "/ui/select"), ("POST", "/ui/edit"),
+             ("POST", "/ui/key"), ("POST", "/ui/undo"), ("POST", "/ui/play"), ("POST", "/ui/double-click"), ("POST", "/ui/lock"), ("POST", "/ui/sleep"),
              ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"):
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
@@ -80,6 +86,11 @@ enum UIApi {
             guard let on = j["on"] as? Bool else { return (["ok": false, "error": "send {\"on\": true} or {\"on\": false}"], 409) }
             Engine.shared.setKeypadAlone(on)
             return (["ok": true, "keypad_alone": on], 200)
+        case ("GET", "/ui/text"):
+            guard let c = UIBridge.shared.code else { return (["ok": false, "error": "no editor yet"], 409) }
+            c.check()
+            return (["ok": true, "text": c.text, "locked": c.locked, "line": c.caretLine, "numbers": (1...c.lines.count).map { c.label($0) },
+                     "problems": Dictionary(uniqueKeysWithValues: c.problems.map { (String($0.key), $0.value) }), "dialog": UIBridge.shared.dialogOpen, "dirty": UIBridge.shared.dirty], 200)
         case ("GET", "/ui"):
             let e = Engine.shared, shown = UIBridge.shared.shown ?? e.current        // never opened yet: the player's macro
             return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,

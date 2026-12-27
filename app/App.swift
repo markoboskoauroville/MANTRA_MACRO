@@ -38,10 +38,12 @@
 // v60 (27.12.2026, Marko: "top right, I want to see version number"): v<N> at the top right, a click updates; the updater asks no
 // question and waits while a macro runs, a session holds the keyboard or something is unsaved. The signs of the keys the shown
 // macro is on stand beside the Quick assign icon. KEYPAD ALONE: a switch; a keypad key with a macro runs it with no modifiers.
+// v61 (27.12.2026, Marko: "make macro editor normal text editor ... Instead of edit button, make a lock"): the script is plain text
+// (CodeEditor.swift), LOCK, '!' before the number of a line that cannot run and Tab corrects it (SyntaxFix.swift), Change all sleeps.
 import AppKit
 import SwiftUI
 
-let VERSION = 60
+let VERSION = 61
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

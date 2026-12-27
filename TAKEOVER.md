@@ -1,5 +1,11 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v61 (27.12.2026): the script of the window is plain text.** `app/CodeEditor.swift` (one NSTextView + gutter; every change that is not typed
+goes through `CodeText.write`: one undo step, refused by the LOCK), `app/SyntaxFix.swift` (`Script.problems` = the lines that cannot run,
+`Script.fix` = the right line; it only proposes, the app's own parser judges). LOCK = `editorLocked` in settings.json. A double click on a
+Sleep line opens its dialog with "Change all sleeps"; other dialogs: menu Record and Edit > Dialog for this line. Tests:
+`sh tests/run_editor_tests.sh` (no screen, own home folder) and `python3 tests/test_editor.py` (the installed app, over /ui, no real key).
+
 **tools/guard.py, 25.12.2026 (VG3, no new app version).** A guard does not begin while Vox records or writes: `wait_vox` asks 127.0.0.1:8865/debug/state, wants 1 s of idle after a take, waits 120 s at most (measured: longest of 392 takes 98 s), then begins. GUARD_VOX=0 = no wait, only for tests of Vox itself. Vox not running costs nothing. Test: `python3 tests/test_vox_wait.py` (fake servers, 15 s).
 
 **v58 (23.12.2026), installed.** Alt+click reaches Blender: held `{Alt down}` + Click (since v56) and `Send "!{Click x y}"` (v58; modifier + wheel uses the same code, not tested). Test: `guard run -- python3 tests/test_alt_click.py` (own Blender window, takes the mouse; macro-recorder lease).
