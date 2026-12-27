@@ -19,15 +19,20 @@ PY
 swiftc -swift-version 5 -parse-as-library -enable-testing -incremental -j8 -module-name MacroApp -emit-module -emit-module-path $B/MacroApp.swiftmodule \
   -output-file-map $B/map.json -c $SRC > $B/build.log 2>&1 || { grep error: $B/build.log; exit 1; }
 OBJ=$(for f in $SRC; do echo $B/$(basename $f .swift).o; done)
-for T in ${TESTS:-EditorTests EditorWindowTests HistoryTests LibraryTests ScreensTests}; do
+for T in ${TESTS:-EditorTests EditorWindowTests HistoryTests LibraryTests ScreensTests AutosaveTests}; do
   [ -f tests/$T.swift ] || continue
   ( swiftc -swift-version 5 -parse-as-library -I $B tests/$T.swift $OBJ -o $B/$T > $B/$T.log 2>&1 || { grep error: $B/$T.log; exit 1; } ) &
   P="$P $!"
 done
 for p in $P; do wait $p; done
 [ -n "$NO_RUN" ] && exit 0
-for T in ${TESTS:-EditorTests EditorWindowTests HistoryTests LibraryTests ScreensTests}; do [ -f tests/$T.swift ] || continue
-  [ $T != EditorTests ] && H=$PWD/$B/editor-test-home && rm -rf "$H" && mkdir -p "$H" && export CFFIXED_USER_HOME="$H"
-  $B/$T ~/.mantra_macro/macros/*.ahk
+# v67: every suite at the same time, each in its own home folder; the output comes in order
+R=""; L="${TESTS:-EditorTests EditorWindowTests HistoryTests LibraryTests ScreensTests AutosaveTests}"
+for T in $L; do [ -f tests/$T.swift ] || continue
+  ( if [ $T != EditorTests ]; then H=$PWD/$B/editor-test-home-$T; rm -rf "$H"; mkdir -p "$H"; export CFFIXED_USER_HOME="$H"; fi
+    $B/$T ~/.mantra_macro/macros/*.ahk > $B/$T.out 2>&1 ) &
+  R="$R $T:$!"
 done
-
+BAD=0
+for X in $R; do S=0; wait ${X#*:} || S=$?; cat $B/${X%%:*}.out; [ $S = 0 ] || { echo "FAILED ${X%%:*} (exit $S)"; BAD=1; }; done
+exit $BAD

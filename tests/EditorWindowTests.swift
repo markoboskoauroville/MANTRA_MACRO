@@ -29,7 +29,9 @@ import SwiftUI
         func row(_ state: String) {
             // v66: two rows: the name box with Play, Record, Stop, New macro (and the key of a stored macro), and the commands
             let TOP = ["name", "play", "record", "stop", "new", "key", "learn", "autorun"]
-            for (what, r, n) in [("top row", UIBridge.shared.row.filter { TOP.contains($0.key) }, 5), ("commands", UIBridge.shared.row.filter { !TOP.contains($0.key) }, 12)] {
+            let LOW = ["find", "replace-with", "replace-all", "lock"], all = UIBridge.shared.row          // v67: Delete and Search & replace are gone, the lock stands below
+            for (what, r, n) in [("top row", all.filter { TOP.contains($0.key) }, 5), ("commands", all.filter { !TOP.contains($0.key) && !LOW.contains($0.key) }, 9),
+                                 ("find row", all.filter { LOW.contains($0.key) }, 4)] {
                 let r = r.sorted { $0.value.minX < $1.value.minX }, mids = r.map { $0.value.midY }
                 ok(r.count == n || (what == "top row" && r.count == 8), "\(state), \(what): \(r.count) controls")
                 ok((mids.max() ?? 0) - (mids.min() ?? 0) <= 1, "\(state), \(what): one middle line " + r.map { "\($0.key) \($0.value.midY)" }.joined(separator: ", "))

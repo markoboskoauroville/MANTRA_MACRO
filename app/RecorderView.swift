@@ -255,7 +255,6 @@ struct MainView: View {
     private var selected: Int? { code.rows.first { $0.id == code.caretLine - 1 }?.id }
     @State private var search = ""
     @State private var replace = ""
-    @State private var showReplace = false
     @State private var macroName = ""                    // v66: what stands in the name box; empty = the macro has no name yet
     @State private var nameHint = "Untitled Macro 1"     // v66: the name it has now: the gray word of the empty box
     @State private var showLibrary = false               // v66: the tab LIBRARY; else MACRO
@@ -267,6 +266,8 @@ struct MainView: View {
     @FocusState private var rowNameFocused: Bool
     @FocusState private var macroFieldFocused: Bool
     @State private var dirty = false
+    @State private var owner: String?                    // v67: the stored macro whose text stands in the editor; a save goes there, whatever came into the player meanwhile
+    @State private var saveTimer: DispatchWorkItem?
     @State private var previewing = false
     @State private var previewAt = Date()
     @State private var actionEditorOpen = false
@@ -332,6 +333,8 @@ struct MainView: View {
         .onAppear {
             bridge.code = code
             reload()
+            bridge.flush = { flush() }
+            bridge.saveState = saveWord
             bridge.shown = shownMacro
             code.locked = e.settings.editorLocked
             code.changed = {
@@ -339,6 +342,7 @@ struct MainView: View {
                 if !previewing, let k = e.quickOpen, e.quickEdited(k, code.text) {}          // v64: a quick key's own copy: the key has it at once
                 else if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else {
                     dirty = true
+                    saveSoon()
                     // v66: an empty new macro that has its name already is in the Library from its first letter
                     if !previewing, e.pending != nil, !e.recording, !code.text.trimmedWS.isEmpty { DispatchQueue.main.async { if e.pending != nil, !e.recording { saveNamedMacro() } } }
                 }
@@ -358,11 +362,12 @@ struct MainView: View {
         .onChange(of: e.tick) { _ in if !dirty && !actionEditorOpen { reload() } }
         .onChange(of: e.current) { _ in
             if actionEditorOpen { applyEdit() }          // v43: what is typed in the editor is not lost when another macro comes into the player
+            if dirty, owner != e.current { flush(); dirty = false }          // v67: his edit is in its own file before the other text comes
             if dirty, code.text.trimmedWS.isEmpty, e.text != nil { dirty = false }          // an empty new macro has nothing to keep
             if !dirty { reload() } else { syncName() }
         }
         .onChange(of: e.recording) { on in
-            if on { leaveName(); showLibrary = false; syncName(); return }
+            if on { leaveName(); flush(); showLibrary = false; syncName(); return }
             // New macro, then Record: the recording comes into the empty text
             if dirty, code.text.trimmedWS.isEmpty, e.text != nil { dirty = false }
             if !dirty { reload() }
@@ -376,6 +381,7 @@ struct MainView: View {
         .onChange(of: shownMacro) { bridge.shown = $0 }          // v60: the door tells the same
         .onChange(of: hasUnsaved || actionEditorOpen) { bridge.unsaved = $0 }
         .onChange(of: dirty) { d in bridge.dirty = d }
+        .onChange(of: saveWord) { bridge.saveState = $0 }
         .onChange(of: actionEditorOpen) { o in bridge.dialogOpen = o }
         .onChange(of: search) { q in code.find(q, next: false) }
         .onChange(of: bridge.seq) { _ in runBridge(bridge.command) }
@@ -384,6 +390,7 @@ struct MainView: View {
 
     /// v66: an empty new macro has nothing to save
     private var hasUnsaved: Bool { dirty && !(e.current == nil && code.text.trimmedWS.isEmpty) }
+    private var saveWord: String { hasUnsaved ? "unsaved" : e.current != nil && !previewing ? "saved" : "" }
     /// v60: the stored macro the window shows
     private var shownMacro: String? { previewing ? macroName : e.current }
 
@@ -413,7 +420,7 @@ struct MainView: View {
                 Button("Define hotkey…") { e.captureKey("play") }
             }
             Menu("View") {
-                Button("Library") { leaveName(); showLibrary = true }
+                Button("Library") { settle(); showLibrary = true }
                 Button("Macros folder") { mkdirs(MAC_DIR); NSWorkspace.shared.open(URL(fileURLWithPath: MAC_DIR)) }
                 Button("The language") { docs() }
             }
@@ -452,7 +459,7 @@ struct MainView: View {
     private var tabStrip: some View {
         HStack(alignment: .bottom, spacing: 0) {
             tabButton("MACRO", "record.circle", !showLibrary) { showLibrary = false }
-            tabButton("LIBRARY", "books.vertical", showLibrary) { leaveName(); showLibrary = true }
+            tabButton("LIBRARY", "books.vertical", showLibrary) { settle(); showLibrary = true }
             Spacer(minLength: 0)
         }
         .padding(.leading, 4).padding(.top, 6).frame(height: 40, alignment: .bottom)
@@ -486,7 +493,7 @@ struct MainView: View {
                     .help("the name of this macro; a name puts it into the Library")
                     .accessibilityIdentifier("macro-name").inRow("name")
                 transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { leaveName(); playShown() }.inRow("play")
-                transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec, width: 126) { leaveName(); e.toggleRecording() }.inRow("record")
+                transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec, width: 126) { settle(); e.toggleRecording() }.inRow("record")
                 transportButton("Stop", "stop.fill", .sand) { e.stopAll() }.inRow("stop")
                 transportButton("New macro", "plus", .sand) { newMacro() }.accessibilityIdentifier("new-macro").inRow("new")
                 Spacer(minLength: 8)
@@ -521,7 +528,7 @@ struct MainView: View {
         guard !n.isEmpty, n != nameHint else { return syncName(force: true) }
         if Macros.exists(n) { tell("there is already a macro called " + n) }
         else if e.recording { e.pending = n }
-        else if let was = e.current { e.rename(was, n) }          // an unsaved change of the text stays unsaved
+        else if let was = e.current { e.rename(was, n); owner = e.current }
         else if code.text.trimmedWS.isEmpty { e.pending = n }
         else { macroName = n; saveNamedMacro() }
         syncName(force: true)
@@ -608,9 +615,6 @@ struct MainView: View {
                 }
             }.inRow("misc")
             Spacer(minLength: 0)          // v64: the room of the pencil comes from here and from the padding of the two words
-            lockButton.inRow("lock")
-            toolbarButton("Delete ⌫", pad: 2) { code.deleteSelection() }.inRow("delete")
-            toolbarButton("Search & replace", pad: 2) { showReplace = true }.inRow("replace")
             HStack(spacing: 2) { quickMenu.inRow("quick"); quickEditor.inRow("quick-edit") }
             keypadSwitch
         }
@@ -620,15 +624,15 @@ struct MainView: View {
 
     // MARK: v61, LOCK (Marko, 27.12.2026: "Instead of edit button, make a lock. When I press lock, I cannot change anything in text")
 
-    private var lockButton: some View {
+    private var lockButton: some View {          // v67: the icon alone, in the lower right (Marko: "the lock can be without text")
         Button(action: setLock) {
-            Label(code.locked ? "Locked" : "Lock", systemImage: code.locked ? "lock.fill" : "lock.open").font(.system(size: 12, weight: .semibold))
-                .foregroundColor(code.locked ? .on : .idle).frame(minWidth: 76, minHeight: 32)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+            Image(systemName: code.locked ? "lock.fill" : "lock.open.fill").font(.system(size: 14, weight: .semibold))
+                .foregroundColor(code.locked ? .on : .idle).frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(code.locked ? "the text is locked; press to change it again" : "press to lock the text: nothing in it can change")
-        .accessibilityIdentifier("lock").accessibilityValue(code.locked ? "on" : "off")
+        .help(code.locked ? "LOCKED: nothing in the text can change; press to unlock" : "press to lock the text: nothing in it can change")
+        .accessibilityIdentifier("lock").accessibilityLabel("Lock").accessibilityValue(code.locked ? "on" : "off")
     }
     private func setLock() {
         if !code.locked { applyEdit(); closeEditor() }
@@ -868,16 +872,15 @@ struct MainView: View {
             if actionEditorOpen {
                 actionEditor
             }
-            if showReplace || !search.isEmpty || hasUnsaved {
-                HStack {
-                    TextField("Find", text: $search).frame(width: 180).onSubmit { code.find(search, next: true) }
-                    TextField("Replace", text: $replace).frame(width: 180)
-                    Button("Replace all") { replaceAll() }
-                    Spacer()
-                    if dirty { Button("Save changes") { leaveName(); saveNamedMacro() }.keyboardShortcut("s", modifiers: .command) }
-                }
-                .padding(8).background(Color.card)
+            HStack(spacing: 8) {          // v67: always here; the lock stands where Save changes stood
+                TextField("Find", text: $search).frame(width: 180).onSubmit { code.find(search, next: true) }.inRow("find")
+                TextField("Replace", text: $replace).frame(width: 180).inRow("replace-with")
+                Button("Replace all") { replaceAll() }.inRow("replace-all")
+                Spacer(minLength: 8)
+                lockButton.inRow("lock")
             }
+            .padding(.horizontal, 12).padding(.vertical, 8).background(Color.card)
+            .background(Button("") { leaveName(); saveNamedMacro() }.keyboardShortcut("s", modifiers: .command).opacity(0).accessibilityHidden(true))
         }
     }
 
@@ -903,7 +906,10 @@ struct MainView: View {
             }
             if shownRow != nil && !showLibrary { Text("· kept by itself, a name puts it into the Library") }
             if let k = e.quickOpen, e.current == nil, !showLibrary { Text("· the copy on quick key " + k + ", kept there") }
-            if hasUnsaved && !showLibrary { Text("· unsaved").foregroundColor(.amber) }
+            if !saveWord.isEmpty && !showLibrary {          // v67: one width for both words, nothing beside it moves
+                Text("· unsaved").hidden().overlay(alignment: .leading) { Text("· " + saveWord).foregroundColor(hasUnsaved ? .amber : .off).fixedSize() }
+                    .accessibilityIdentifier("save-state")
+            }
             if e.recording { Text("· recording \(e.pending ?? "")").foregroundColor(.rec) }
             if e.playing { Text("· playing \(e.playName)").foregroundColor(.on) }
             if !showLibrary, let why = code.problems[code.caretLine] {
@@ -1472,17 +1478,43 @@ struct MainView: View {
         if text != code.text { closeEditor() }       // a dialog over a line of the macro that goes
         shownRow = e.current == nil && e.text != nil ? e.settings.historyRow : nil
         code.load(text)                              // the same text again changes nothing: the caret and undo stay
+        owner = e.current
         if !macroFieldFocused {
             syncName()
         }
         dirty = false
     }
 
-    /// unsaved changes to the script: ask before they are replaced (another macro, a new macro)
+    // MARK: v67, AUTOSAVE (Marko, 27.12.2026: "after everything I type, changes are saved automatically after 2 seconds. When I stop typing")
+
+    private func saveSoon() {
+        saveTimer?.cancel()
+        let w = DispatchWorkItem { flush() }
+        saveTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
+    }
+    /// what is typed is in its file now: 2 s after the last key, and at once on another macro, a tab, Play, Record, closing, quitting.
+    /// true = nothing is left unsaved. An emptied text is never written by itself: cmd S does it, or the question when he leaves it.
+    @discardableResult private func flush() -> Bool {
+        saveTimer?.cancel(); saveTimer = nil
+        guard dirty, !previewing else { return true }
+        guard !code.text.trimmedWS.isEmpty else { return !hasUnsaved }
+        if owner == nil && e.current == nil && !e.recording { saveNamedMacro(quiet: true) } else {
+            // the file it came from; when that is gone (deleted meanwhile) a new Untitled one, never another macro
+            let r = e.saveScript(owner.flatMap { Macros.exists($0) ? $0 : nil } ?? e.untitled(), code.text)
+            if r.ok { dirty = false } else { e.say(r.warn ?? "not saved", REDC, 4) }
+        }
+        if !dirty { bridge.dirty = false; bridge.unsaved = actionEditorOpen }          // the door asks before the window is drawn again
+        return !dirty
+    }
+    /// a button takes him elsewhere: the name, the open dialog and the text are kept first
+    private func settle() { leaveName(); applyEdit(); flush() }
+
+    /// what the autosave could not keep (an emptied macro, a file that cannot be written): ask before it is replaced
     private func confirmLeave(_ what: String) -> Bool {
         leaveName()
         applyEdit()
-        guard hasUnsaved, !previewing else { return true }
+        if flush() { return true }
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "Save the changes to " + nameToSave + "?"
@@ -1521,13 +1553,13 @@ struct MainView: View {
     /// the name in the box, or the one the macro has while the box is empty
     private var nameToSave: String { let n = Macros.clean(macroName); return n.isEmpty ? nameHint : n }
 
-    private func saveNamedMacro() {
-        applyEdit()                                  // what is typed in the editor is part of what is saved
+    private func saveNamedMacro(quiet: Bool = false) {          // v67: quiet = the autosave: no word, and his typing in a dialog or the name box goes on
+        if !quiet { applyEdit() }                    // what is typed in the editor is part of what is saved
         if e.recording {
             _ = e.stopRecording()
             if !dirty, let text = e.text { code.load(text) }
         }
-        let name = nameToSave
+        let name = !quiet ? nameToSave : Macros.exists(nameHint) ? e.untitled() : nameHint
         if let current = e.current, current != name {
             if Macros.exists(name) {
                 e.say("a macro called \(name) already exists", ORANGEC, 3)
@@ -1552,11 +1584,12 @@ struct MainView: View {
             e.settings.save()
             if let r = shownRow { e.historySaved(r, as: name); shownRow = nil }          // v63: the row follows the macro from now on
             e.pending = nil
-            macroFieldFocused = false
+            if !quiet { macroFieldFocused = false }
+            owner = name; nameHint = name
             dirty = false
             previewing = false
-            syncName(force: true)
-            if let warning = result.warn { e.say(warning, ORANGEC, 4) } else { e.say("saved " + name, GREENC, 1.6) }
+            syncName(force: !quiet)
+            if !quiet { if let warning = result.warn { e.say(warning, ORANGEC, 4) } else { e.say("saved " + name, GREENC, 1.6) } }
         }
         e.changed()
     }
@@ -1565,6 +1598,7 @@ struct MainView: View {
         guard confirmLeave("A new macro replaces it.") else { return }
         if e.recording { _ = e.stopRecording() }
         closeEditor()
+        owner = nil
         e.current = nil; e.quickOpen = nil
         e.text = nil
         e.settings.current = nil
@@ -1582,10 +1616,10 @@ struct MainView: View {
         if let id = selected, let row = rows.first(where: { $0.id == id }) { beginActionEdit(row) }
     }
 
-    /// PLAY plays what the window shows: with unsaved changes the changed script runs (nothing is written to the file)
+    /// PLAY plays what the window shows; v67: saved first (a preview, or a file that cannot be written: the text itself runs)
     private func playShown() {
         if e.playing || e.recording { e.togglePlay(); return }
-        applyEdit()
+        applyEdit(); flush()
         if dirty && !rows.isEmpty {
             e.runScript(code.text, selectedName)
         } else {
@@ -1656,7 +1690,7 @@ struct MainView: View {
         case "new": newMacro()
         case "library-open": chooseMacro(c["macro"] as? String ?? "")
         case "quick-edit": openSlot(c["key"] as? String ?? "")
-        case "tab": leaveName(); showLibrary = c["tab"] as? String == "library"
+        case "tab": settle(); showLibrary = c["tab"] as? String == "library"
         case "undo": code.view.undoManager?.undo()
         case "double-click":
             code.setCaret(line: c["line"] as? Int ?? 1)

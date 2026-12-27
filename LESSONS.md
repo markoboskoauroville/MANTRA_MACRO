@@ -438,3 +438,8 @@ pastes (so 1 s of unbroken idle is wanted after a take), and a wait that was giv
 A SwiftUI button does not take the focus out of a TextField on the Mac: a name typed and then Play or a tab pressed was never "left". Every button that
 acts on the open macro calls `leaveName()` first. And a macro set by code while the box has the focus needs `syncName(force: true)`, else the old name,
 still in the box, is committed onto the new macro a moment later.
+
+## v67: an autosave needs to know whose text it holds (27.12.2026, MU2)
+With a Save button "the open macro" is good enough. With a timer it is not: a quick key or a rename can change `e.current` between the last key and the
+save, and the text of one macro would land in the file of another. The text remembers its owner, and everything that reads, plays or renames a macro
+flushes the window first. The same for an emptied text: select all, delete, think for 2 seconds must not wipe a macro.

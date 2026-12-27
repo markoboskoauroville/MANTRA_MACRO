@@ -20,7 +20,8 @@
 //   POST /ui/tab {tab}                 v66: macro or library; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
 //   GET /ui/quick                      v64: the 16 keypad keys: key, name, empty, live (false = the key's own copy, its macro is deleted)
 //   POST /ui/quick-edit {key}          v64: a pick in the Quick Assign Editor: that key's macro in the editor, unlocked
-//   POST /ui/save                      v64: Save changes
+//   POST /ui/save                      v64: cmd S; v67: every edit is saved 2 s after the last key anyway, and before any route that
+//                                      brings another macro; GET /ui: save_state (unsaved, saved)
 //   POST /ui/name {name}               v66: typed into the name box and the box left; /ui/new: New macro; /ui/library-open {macro}: a click
 //                                      in the Library; GET /ui: name, name_box
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
@@ -33,6 +34,10 @@ final class UIBridge: ObservableObject {
     @Published var updateStatus = ""         // v60: the updater's short line, beside the version
     var shown: String?                       // v60: the macro the window shows
     var unsaved = false                      // v60: changes in the window that are in no file
+    var saveState = ""                       // v67: the word in the status line: unsaved, saved, or nothing
+    var flush: (() -> Bool)?                 // v67: what is typed is written now; false = something could not be kept
+    /// v67: the edits are saved first; true = something is left (an open dialog, an emptied macro)
+    func busy() -> Bool { _ = flush?(); return unsaved }
     weak var code: CodeText?                     // v61: the text editor of the window
     var dialogOpen = false, dirty = false
     var tab = "macro"                             // v66: macro or library
@@ -72,6 +77,7 @@ extension Updater {
     }
     /// the version at the top right: look for a new release and start it
     static func click() {
+        _ = UIBridge.shared.flush?()
         if let why = holdBack { UIBridge.shared.updateStatus = why; return }
         checkAtStart(delay: 0, manual: true)
     }
@@ -97,6 +103,7 @@ enum UIApi {
             return (["ok": true, "window_number": w.windowNumber, "version": VERSION], 200)
         case ("POST", "/ui/close"):
             InputCapture.shared.cancel()
+            _ = UIBridge.shared.flush?()
             ask("reset")
             w.orderOut(nil)
             return (["ok": true], 200)
@@ -106,14 +113,14 @@ enum UIApi {
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
         case ("POST", "/ui/new"), ("POST", "/ui/library-open"):          // v66: a question over unsaved changes would stop the caller
-            if UIBridge.shared.unsaved || Engine.shared.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
+            if UIBridge.shared.busy() || Engine.shared.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
             if path == "/ui/library-open", !Macros.exists(j["macro"] as? String ?? "") { return (["ok": false, "error": "no such macro"], 404) }
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
         case ("GET", "/ui/quick"): return (["ok": true, "slots": Engine.shared.quickSlots()], 200)
         case ("POST", "/ui/quick-edit"):          // v64
             let e = Engine.shared, k = QuickKeys.key(j["key"] as? String ?? "")
-            if UIBridge.shared.unsaved || e.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
+            if UIBridge.shared.busy() || e.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
             guard let k, let p = e.quick.play(k.id) else { return (["ok": false, "error": "no such quick key, or it is empty"], 404) }
             UIApi.ask(["op": "quick-edit", "key": k.id])
             return (["ok": true, "name": p.name, "live": p.live], 200)
@@ -122,12 +129,12 @@ enum UIApi {
             return (["ok": true, "update_status": UIBridge.shared.updateStatus], 200)
         case ("POST", "/ui/load"):                // v60: {macro}: the stored macro comes into the player, as a pick in the list does
             let e = Engine.shared, n = j["macro"] as? String ?? ""
-            if UIBridge.shared.unsaved || e.playing || e.recording { return (["ok": false, "error": "unsaved changes, a macro or a recording"], 409) }
+            if UIBridge.shared.busy() || e.playing || e.recording { return (["ok": false, "error": "unsaved changes, a macro or a recording"], 409) }
             guard Macros.exists(n), e.loadMacro(n, quiet: true) else { return (["ok": false, "error": "no macro called " + n], 404) }
             return (["ok": true, "shown_macro": n], 200)
         case ("POST", "/ui/record"):              // v63: {on}: the Record button; what it records is not saved as a macro
             let e = Engine.shared, on = j["on"] as? Bool ?? !e.recording
-            if on && (UIBridge.shared.unsaved || e.playing) { return (["ok": false, "error": "unsaved changes or a macro runs"], 409) }
+            if on && (UIBridge.shared.busy() || e.playing) { return (["ok": false, "error": "unsaved changes or a macro runs"], 409) }
             if on != e.recording { e.toggleRecording() }
             return (["ok": e.recording == on, "recording": e.recording, "history_row": e.settings.historyRow ?? ""], e.recording == on ? 200 : 409)
         case ("POST", "/ui/keypad-alone"):        // v60: {on: true|false}
@@ -145,7 +152,7 @@ enum UIApi {
             return (["ok": true, "frame": [f.minX, top - f.maxY, f.width, f.height].map { Int($0.rounded()) },
                      "display": on.map { Screens.isBuiltIn($0) ? "built-in" : $0.localizedName } ?? "", "place": w.frameAutosaveName.isEmpty ? "test" : "his",
                      "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
-                     "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
+                     "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved, "save_state": UIBridge.shared.saveState,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
                      "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)

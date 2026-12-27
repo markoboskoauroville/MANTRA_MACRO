@@ -45,10 +45,9 @@ import SwiftUI
         ok(e.current == "second" && !Macros.exists("my-first") && Macros.read("second").text == t && e.history[d]?.macro == "second", "another name renames it")
         ui(["op": "name", "name": "alpha"]); ok(e.current == "second" && Macros.read("alpha").text == "Sleep 1\n", "a name that is there is refused, nothing written over")
         ui(["op": "name", "name": "  "]); ok(e.current == "second" && Macros.exists("second"), "an emptied box keeps the name")
-        // a rename does not write an unsaved change
+        // a rename writes a change in the text first (v67)
         ui(["op": "key", "chars": "Sleep 5\r"]); ui(["op": "name", "name": "third"])
-        ok(Macros.read("third").text == t && code.text.contains("Sleep 5") && b.unsaved, "renamed with a change in the text: the change stays, still unsaved"); ui(["op": "save"])
-        ok(Macros.read("third").text == code.text && !b.unsaved, "and Save writes it")
+        ok(Macros.read("third").text == code.text && code.text.contains("Sleep 5") && !b.unsaved, "renamed with a change in the text: the change is in the renamed file")
 
         // the tabs
         ui(["op": "tab", "tab": "library"]); ok(b.tab == "library", "the tab LIBRARY"); shot(".library.png")

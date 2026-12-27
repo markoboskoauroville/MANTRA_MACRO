@@ -248,7 +248,10 @@ final class Engine: ObservableObject {
 
     // MARK: macros
 
+    /// v67: what he typed in the window a moment ago is in its file before a macro is read, played or renamed
+    func flushWindow() { if Thread.isMainThread { _ = UIBridge.shared.flush?() } }
     func loadMacro(_ n: String, quiet: Bool = false) -> Bool {
+        flushWindow()
         let r = Macros.read(n)
         guard let t = r.text else { if !quiet { say(r.why, GREYC, 2) }; return false }
         if !recording { pending = nil }                          // v66: the name of an empty new macro goes with it
@@ -300,6 +303,7 @@ final class Engine: ObservableObject {
     func rename(_ old: String, _ s: String) {
         let n = Macros.clean(s)
         guard !n.isEmpty, n != old else { return }
+        flushWindow()
         if Macros.exists(n) { return say("there is already a macro called " + n, GREYC, 2) }
         if let e = Macros.rename(old, n) { return say(e, GREYC, 2) }
         Slots.rename(&settings.slots, old, n)
@@ -397,6 +401,7 @@ final class Engine: ObservableObject {
     }
 
     func runMacro(_ n: String, by: Caller = .macro, source: String = "", done: ((Bool, String?, Int?) -> Void)? = nil) {
+        flushWindow()
         let go = { [weak self] (note: String?) in
             guard let s = self else { return }
             guard s.loadMacro(n, quiet: true), let t = s.text else { done?(false, "no macro called " + n, nil); return }
@@ -603,6 +608,7 @@ final class Engine: ObservableObject {
     // PLAY: what is in the player, else the last recording
     func play() {
         if recording { stopRecording() }
+        flushWindow()
         var t = text, n = current ?? "last recording"
         if t?.isEmpty ?? true { t = readText(LAST_AHK); n = "last recording" }
         guard let s = t, !s.isEmpty else { return say("nothing in the player yet") }
@@ -1420,14 +1426,19 @@ final class Overlay {
         // v29: while paused the menu bar always says so, in orange, before anything else it shows
         let paused = PauseGate.shared.paused
         if paused { t = t.isEmpty ? "PAUSED" : "PAUSED · " + t }
-        if t.isEmpty && !busy { item?.length = NSStatusItem.variableLength; b.attributedTitle = NSAttributedString(string: ""); b.imagePosition = .imageLeading; return }
-        item?.length = NSStatusItem.variableLength; b.imagePosition = .imageLeading
-        let s = NSMutableAttributedString(string: " ● ", attributes: [.foregroundColor: paused ? ORANGEC : dotColour, .font: NSFont.systemFont(ofSize: 9)])
+        // v67: one width, idle or not (no-breathing.md): a longer text is cut with … inside it, the whole text is in the card under the pointer
+        if item?.length != Self.WIDTH { item?.length = Self.WIDTH }
+        b.imagePosition = .imageLeading; b.alignment = .left
+        if t.isEmpty && !busy { b.attributedTitle = NSAttributedString(string: " "); return }
+        let s = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: paused ? ORANGEC : dotColour, .font: NSFont.systemFont(ofSize: 8)])
         s.append(NSAttributedString(string: t + (busy ? (t.isEmpty ? "working…" : " …") : ""),
-                                    attributes: [.font: NSFont.menuBarFont(ofSize: 0)]))
+                                    attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))
+        let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; cut.alignment = .left
+        s.addAttribute(.paragraphStyle, value: cut, range: NSRange(location: 0, length: s.length))
         b.attributedTitle = s
     }
     var dotColour: NSColor = .white
+    static let WIDTH: CGFloat = 88                    // v67: the icon and the word PAUSED whole
     func show(_ t: String, _ c: NSColor, for secs: Double? = nil, after: (() -> Void)? = nil) {
         text = t; dotColour = c; render()
         hide?.cancel(); hide = nil

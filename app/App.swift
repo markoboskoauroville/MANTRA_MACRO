@@ -48,10 +48,12 @@
 // v65 (27.12.2026, Marko: "When I open the window and put it on BenQ so I work, you are taking my window"): the window opens on the MacBook's
 // own display the very first time and where he left it afterwards, on any screen (Screens.swift, `place`); a test's opening is always
 // on the MacBook's own display and never becomes his place.
+// v67 (27.12.2026, Marko: "I dont need [Save Changes] because after everything I type, changes are saved automatically after 2 seconds"):
+// autosave, the lock as an icon in the lower right, no Delete and no Search & replace in the row; the menu-bar item has one width.
 import AppKit
 import SwiftUI
 
-let VERSION = 66
+let VERSION = 67
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -141,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func menuBarIcon() {
         let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        si.length = NSStatusItem.variableLength
+        si.length = Overlay.WIDTH                // v67: never another width
         si.button?.image = Self.coloredIcon(IDLEC)
         si.button?.imagePosition = .imageLeading
         si.button?.title = ""                    // v52: icon only, no pipes
@@ -172,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         "Last message: " + (Overlay.shared.text.isEmpty ? "none" : Overlay.shared.text)])
         }
         Overlay.shared.item = si                 // v15: the messages go beside this icon, not on the screen
+        Overlay.shared.render()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let s = self, let b = s.statusItem?.button else { return }
             let paused = PauseGate.shared.paused
@@ -210,7 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateNow
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ n: Notification) { e.stop() }
+    func applicationWillTerminate(_ n: Notification) { e.flushWindow(); e.stop() }
+    func windowWillClose(_ n: Notification) { e.flushWindow() }          // v67
 
     // v65: before every show of a closed window. His: the saved place, or the built-in display when there is none. A test's (the door
     // /ui/open, the launch argument --test): the built-in display, and nothing is saved, so his own place stays as it is.
@@ -229,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func show() { place(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     // the settings key opens the window, and closes it again
-    func toggleWindow() { if window.isVisible && window.isKeyWindow { window.orderOut(nil) } else { show() } }
+    func toggleWindow() { if window.isVisible && window.isKeyWindow { e.flushWindow(); window.orderOut(nil) } else { show() } }
 
     func buildWindow() {
         let view = MainView(close: { [weak self] in self?.window.performClose(nil) },

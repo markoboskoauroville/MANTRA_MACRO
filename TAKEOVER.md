@@ -1,5 +1,13 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v67 (27.12.2026): autosave.** `flush()` in RecorderView writes the text into the file of `owner`, the macro it came from (never simply
+`e.current`: another hand may have changed that a moment before). It runs 2 s after the last key (`saveSoon`) and at once on another macro, a tab, Play,
+Record, a rename, closing and quitting; the engine and the door reach it through `UIBridge.flush` (`Engine.flushWindow`, `UIBridge.busy()`). Text with no
+name becomes Untitled Macro N in the Library. An emptied text is never written by itself (cmd S does; leaving asks). Status line: unsaved / saved
+(`save_state` in GET /ui). The lock is an icon at the right end of the Find row; Delete and Search & replace are gone. The menu-bar item has one width,
+`Overlay.WIDTH`; a longer message is cut, whole in the card under the pointer. Tests: `TESTS=AutosaveTests sh tests/run_editor_tests.sh`,
+`python3 tests/test_autosave.py` (the installed app, 10 s). The runner now runs all suites side by side, each in its own home.
+
 **v66 (27.12.2026): two tabs as in a browser, MACRO | LIBRARY.** MACRO = the name box, Play, Record, Stop, New macro and the key of a stored macro
 (`transportBar`), the commands (`toolbar`), the text, and under it every recording (`recordedList`, the History of v63 with all its buttons; the arrow folds
 it). LIBRARY = the stored macros with a search field; a click opens one in MACRO. **A name = in the Library**: Return, or leaving the box, runs `commitName`: a

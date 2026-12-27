@@ -156,7 +156,7 @@ extension Engine {
     func historyApi(_ method: String, _ path: String, _ j: [String: Any]) -> ([String: Any], Int) {
         let id = j["id"] as? String ?? "", iso = ISO8601DateFormatter()
         func reply(_ why: String?) -> ([String: Any], Int) { why == nil ? (["ok": true, "id": id], 200) : (["ok": false, "error": why!], 409) }
-        func busyWindow() -> Bool { UIBridge.shared.unsaved || recording }
+        func busyWindow() -> Bool { UIBridge.shared.busy() || recording }
         switch (method, path) {
         case ("GET", "/history"):
             return (["ok": true, "count": history.rows.count, "rows": history.rows.map {
