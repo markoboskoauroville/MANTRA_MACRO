@@ -51,7 +51,8 @@ def restart():
         old = subprocess.run(['pgrep', '-x', 'MacroRecorder'], capture_output=True, text=True).stdout.split()
         subprocess.run(['osascript', '-e', f'quit app id "{app}"'], capture_output=True)
         until(lambda: subprocess.run(['pgrep', '-x', 'MacroRecorder'], capture_output=True).returncode != 0, 10)
-        subprocess.run(['open', '-g', '-a', T.APP])
+        # just after a quit macOS may refuse to open it (error -600, 27.12.2026): asked again until it runs
+        until(lambda: subprocess.run(['open', '-g', '-a', T.APP, '--args', '--login'], capture_output=True).returncode == 0 or time.sleep(0.5), 15)
         def up():
             try: return call('/ui').get('ok')
             except Exception: return False
