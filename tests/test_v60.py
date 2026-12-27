@@ -83,6 +83,8 @@ def signs():
     check('quick_keys' in ui, 'the door gives quick_keys')
     if 'quick_keys' not in ui: return
     if ui.get('unsaved'): sys.exit('FAIL  he has unsaved changes in the window: not now')
+    if not ui['visible']:                                        # the view answers once it has been on the screen: open and shut
+        call('/ui/open', {'focus': False}); time.sleep(0.4); call('/ui/close', {}); time.sleep(0.3)
     keys = lambda want: until(lambda: call('/ui').get('quick_keys') == want)
     with Bench() as t:
         try:
