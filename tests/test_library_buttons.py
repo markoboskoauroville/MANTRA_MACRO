@@ -3,7 +3,7 @@
 Three macros of the test, taken away again with their rows and trash; his player, keys and files are compared. About 15 s.
   python3 tests/test_library_buttons.py [picture.png]      (lease macro-recorder)"""
 import ctypes, glob, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request, uuid
-import Quartz as Q
+import Quartz as Q, hands
 D = os.path.expanduser("~/.mantra_macro"); tag = uuid.uuid4().hex[:6]; A, B, C = (f"zz {x} {tag}" for x in ("one", "two", "three with a longer name"))
 bad = 0
 def call(path, body=None):
@@ -15,7 +15,7 @@ def call(path, body=None):
 def ok(c, what):
     global bad
     bad += not c; print(("ok   " if c else "FAIL ") + what, flush=True)
-def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f)}
+def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f) and not hands.theirs(f)}
 def path(n): return f"{D}/macros/{n}.ahk"
 def settings(k): return json.load(open(D + "/settings.json")).get(k)
 def row(n): return next((r for r in call("/ui/library")["rows"] if r["name"] == n), None)
@@ -35,7 +35,7 @@ def waiting(n): return until(lambda: call("/keyremap").get("learning") and row(n
 ui = call("/ui")
 if "rows" not in call("/ui/library"): print("FAIL the app has no Library buttons"); sys.exit(1)
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
-if call("/status").get("state") == "on": sys.exit("STOPPED: the input lock is held")
+hands.hold("library buttons")          # no other session's guard between two keys
 if ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled(): sys.exit("STOPPED: a password field is open")
 hrow, locked, before = settings("historyRow"), call("/ui/text")["locked"], files()
 keep = {k: settings(k) for k in ("triggers", "slots", "autorun", "keys")}

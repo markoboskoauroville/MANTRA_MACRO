@@ -4,7 +4,7 @@
   python3 tests/test_keypad_keys.py restart   the choice is kept when the app is quit and started again
 Lease macro-recorder. Two macros of the test (Bench of test_v60); quick.json, the switch, the choice and the shown macro are put back."""
 import ctypes, json, subprocess, sys, time
-import test_v60 as T
+import hands, test_v60 as T
 from test_v60 import call, check, until, macro, Bench, Tail, D
 PAD7, PAD5, ROW7, ROW5 = 89, 87, 26, 23
 def event(code, mods=()): return call('/ui/keypad-event', {'code': code, 'mods': list(mods)}).get('taken')
@@ -15,7 +15,7 @@ def ready():
     check('keypad_keys' in ui, 'the door gives keypad_keys')
     if 'keypad_keys' not in ui: sys.exit(1)
     if ui['unsaved'] or ui['recording'] or call('/runs')['count']: sys.exit('STOPPED: unsaved changes, a recording or a running macro: his')
-    if call('/status').get('state') == 'on': sys.exit('STOPPED: the input lock is held')
+    hands.hold('keypad keys')            # no other session's guard between two keys
     if ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon').IsSecureEventInputEnabled(): sys.exit('STOPPED: a password field is open')
     return ui
 def keys():

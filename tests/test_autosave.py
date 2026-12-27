@@ -4,7 +4,7 @@ lower right, Delete and Search & replace are gone; the menu-bar item has one wid
 away again; his player, his LOCK and every file of his are as before. No real key, no click, no focus. About 10 s.
   python3 tests/test_autosave.py [picture.png]      (lease macro-recorder)"""
 import glob, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request, uuid
-import Quartz
+import Quartz, hands
 D = os.path.expanduser("~/.mantra_macro"); tag = uuid.uuid4().hex[:6]; A, B = f"zz autosave {tag}", f"zz other {tag}"; bad = 0
 def call(path, body=None):
     r = urllib.request.Request("http://127.0.0.1:8829" + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -17,7 +17,7 @@ def ok(c, what):
     bad += not c; print(("ok   " if c else "FAIL ") + what, flush=True)
 def path(n): return f"{D}/macros/{n}.ahk"
 def read(n): return open(path(n)).read()
-def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f)}
+def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f) and not hands.theirs(f)}
 def bar():
     """the menu-bar items of the app, one a display: (y of the display, x, width)"""
     return sorted((int(b["Y"]), int(b["X"]), int(b["Width"])) for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0)

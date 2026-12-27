@@ -129,7 +129,7 @@ def alone():
     ui = call('/ui')
     check('keypad_alone' in ui, 'the door gives keypad_alone')
     if 'keypad_alone' not in ui: return
-    if call('/status').get('state') == 'on': sys.exit('FAIL  the input lock is held: not now')
+    import hands; hands.hold('keypad alone')          # no other session's guard between two keys
     # a password prompt hides every key from the taps, and the keys of this test would land in its field (27.12.2026)
     import ctypes
     if ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon').IsSecureEventInputEnabled():

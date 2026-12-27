@@ -474,3 +474,11 @@ A Swift function in the module with the name of a system function stands in fron
 ## v74: a sign for others stands before the thing it announces (27.12.2026)
 The marker file was written after the tap, the bars and the dark: 2 to 24 ms in which a key was swallowed and no marker stood. Order: sign, then act; act
 failed, sign away. Seen from outside only with a stream of made-up keys (F20 key-ups, nothing keeps or replays them) and a tap at the end of the chain.
+
+## Live tests: hold the lease of the thing you use (27.12.2026)
+test_keypad_keys failed once in 3 runs: "a posted key ran nothing". The run log, the guard log and the lease history side by side gave it in minutes: another
+session's input guard came on between two keys, held the posted 7 as his and replayed it into the app in front; the next guard held the lock while the chord
+came, and no quick key starts under the lock. The app was right. The test held `macro-recorder`, but a guard asks for `keyboard`. Now tests/hands.py holds
+that one for the length of every test that posts keys; `python3 tests/test_hands.py` lets a rival ask for it during a real test, and the rival waits.
+Second: a test that compares all his files blamed the app for a macro another program rewrote in those 5 seconds. What others write is not compared.
+And: save the whole output of every live run. "1 check failed" without its line cannot be explained afterwards, and was passed on as "a line was lost".

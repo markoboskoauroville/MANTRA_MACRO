@@ -1,5 +1,8 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
+of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
+
 **v74 (27.12.2026): the guard's marker stands before the first key is swallowed.** `InputLock.marked` writes ~/.mantra_macro/lock_held, then starts the
 tap, and removes the file when the tap cannot start. Until v73 the file came after the bars and the dark: 2 to 9 ms in which a key was swallowed and
 no marker stood. An app that types looks at the marker right before its key; /status waits for the main thread, so after the marker it says on.

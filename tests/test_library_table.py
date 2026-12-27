@@ -6,10 +6,10 @@ gets them). His sorting, macro, keys, KEYPAD, window and files are put back and 
 import ctypes, glob, hashlib, json, os, subprocess, sys, threading, time, uuid
 import test_v60 as T
 from test_v60 import call, check, until, D
-import Quartz as Q
+import Quartz as Q, hands
 MARK, F19 = 0x7E570072, 80; tag = uuid.uuid4().hex[:6]; OLD = f"zz AAA table {tag}"; KEEP = ("shown_macro", "keypad_alone", "keypad_keys", "speed", "frame", "visible")
-def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f)}
-def births(): return {f: os.stat(f).st_birthtime for f in glob.glob(D + "/macros/*")}
+def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f) and not hands.theirs(f)}
+def births(): return {f: os.stat(f).st_birthtime for f in glob.glob(D + "/macros/*") if not hands.theirs(f)}
 def settings(): return json.load(open(D + "/settings.json"))
 def lib(q=""): return call("/ui/library" + q)
 def names(q=""): return [r["name"] for r in lib(q)["rows"]]
@@ -20,7 +20,7 @@ def up():
 if "sort" not in lib(): check(False, "the Library is no table with sorting"); sys.exit(1)
 ui = call("/ui"); sort = lib()
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
-if call("/status").get("state") == "on": sys.exit("STOPPED: the input lock is held")
+hands.hold("library table")          # no other session's guard between two keys
 if ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled(): sys.exit("STOPPED: a password field is open")
 ready = threading.Event()
 def tail():

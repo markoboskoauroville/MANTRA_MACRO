@@ -29,7 +29,7 @@ def pid(): return subprocess.run(["pgrep", "-x", "MacroRecorder"], capture_outpu
 if call("/history").get("ok") is not True: print("FAIL  the app has no /history"); sys.exit(1)
 ui = call("/ui"); was = ui["visible"]; shown = ui["shown_macro"]
 if ui["unsaved"] or ui.get("recording") or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
-if call("/status").get("state") == "on": sys.exit("STOPPED: the input lock is held")
+import hands; hands.hold("history")          # no other session's guard between two keys
 if ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled(): sys.exit("STOPPED: a password field is open")
 import Quartz as Q
 ready, seen = threading.Event(), []

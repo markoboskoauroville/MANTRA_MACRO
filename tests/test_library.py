@@ -3,6 +3,7 @@
 away again; his player is put back; every macro and recording he has is compared byte for byte. About 8 s.
   python3 tests/test_library.py [picture prefix]      (lease macro-recorder)"""
 import glob, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request, uuid
+import hands
 D = os.path.expanduser("~/.mantra_macro"); tag = uuid.uuid4().hex[:6]; A, B = f"zz library {tag}", f"zz renamed {tag}"
 bad = 0
 def call(path, body=None):
@@ -14,7 +15,7 @@ def call(path, body=None):
 def ok(c, what):
     global bad
     bad += not c; print(("ok   " if c else "FAIL ") + what, flush=True)
-def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f)}
+def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f) and not hands.theirs(f)}
 def path(n): return f"{D}/macros/{n}.ahk"
 def shot(end):
     if len(sys.argv) > 1: subprocess.run(["screencapture", "-x", "-o", "-l", str(call("/ui")["window_number"]), sys.argv[1] + end])
