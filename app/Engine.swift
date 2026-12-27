@@ -15,6 +15,7 @@ let GREYC = NSColor(white: 0.6, alpha: 1)
 final class Engine: ObservableObject {
     static let shared = Engine()
     let settings = Settings()
+    let quick = QuickKeys(file: DIR + "/quick.json", read: { Macros.read($0).text })      // v59: the 16 keypad keys
     @Published var recording = false
     @Published var playing = false
     @Published var activeRuns: [RunningMacro] = []
@@ -55,6 +56,7 @@ final class Engine: ObservableObject {
     func start() {
         mkdirs(DIR, MAC_DIR, IMG_DIR)
         settings.load()
+        quick.load(); quick.refresh()
         if let c = settings.current { _ = loadMacro(c, quiet: true) }
         armAutoRunKeys()
         KeyRemap.shared.onMacro = { [unowned self] n in
@@ -268,6 +270,7 @@ final class Engine: ObservableObject {
         guard !n.isEmpty else { return (false, "no name", nil) }
         if let e = Macros.write(n, t) { return (false, e, nil) }
         if current == n { text = t }
+        quick.refresh()                                          // v59: a quick key's copy follows the edit
         changed()
         if case .failure(let e) = Script.parse(t) { return (true, "saved, but " + e.text, e.line) }
         return (true, nil, nil)
@@ -278,6 +281,7 @@ final class Engine: ObservableObject {
         if Macros.exists(n) { return say("there is already a macro called " + n, GREYC, 2) }
         if let e = Macros.rename(old, n) { return say(e, GREYC, 2) }
         Slots.rename(&settings.slots, old, n)
+        quick.renamed(old, n)                                    // v59
         Refs.rename(old, n)
         if current == old { current = n; settings.current = n }
         if let trigger = settings.visualTriggers.removeValue(forKey: old) { settings.visualTriggers[n] = trigger }
@@ -286,7 +290,9 @@ final class Engine: ObservableObject {
         settings.save(); say("renamed to " + n); changed()
     }
     func trash(_ n: String) {
+        quick.refresh()                                          // v59: a quick key keeps its copy of a macro that goes
         if let e = Macros.trash(n) { return say(e, GREYC, 2) }
+        quick.willDelete(n)
         Refs.trash(n)
         Slots.remove(&settings.slots, n)
         if current == n { current = nil; settings.current = nil; text = nil }
@@ -822,6 +828,10 @@ final class Engine: ObservableObject {
         if !sameMods(settings.runMods, settings.loadMods) {
             for d in Slots.ORDER { H.bind(Binding(mods: settings.runMods, key: d)) { [unowned self] in self.runSlot(d) } }
         }
+        // v59: ⌃⌥⌘ + a keypad key (a digit also on the number row) runs the macro stored there; an empty key stays the Mac's
+        for k in QuickKeys.KEYS where quick.slots[k.id] != nil {
+            for code in [k.pad, k.row].compactMap({ $0 }) { H.bind(code: code, mods: QuickKeys.MODS) { [unowned self] in self.quickFired(k.id) } }
+        }
         // v14: each macro's own key, while it is switched on; the key is taken from the system (a hot key)
         // v45: a macro that is only FnKey lines REPLACES its key (done at once, through the event tap), and a key in its
         // media form (Fn+F1 in his mode) can only be caught by the tap; every other key stays a Carbon hot key as before
@@ -848,6 +858,59 @@ final class Engine: ObservableObject {
         if Dashboard.shared.sessionPaused.contains("hk:" + n) { return }       // v41: paused from the Dashboard
         RunLog.shared.add(["event": "trigger_fired", "kind": "hotkey trigger", "name": n, "by": "hotkey " + keyLabel(Binding(mods: t.mods, key: t.key))])
         runMacro(n, source: "hotkey trigger")
+    }
+
+    // MARK: v59, the 16 quick keys (QuickKeys.swift)
+
+    static func quickLabel(_ k: QuickKeys.Key) -> String { modsLabel(QuickKeys.MODS) + k.label }
+    func quickAssign(_ id: String, _ n: String, overwrite: Bool) -> QuickKeys.Answer {
+        let r = quick.assign(id, n, overwrite: overwrite)
+        if r == .stored, let k = QuickKeys.key(id) {
+            bindKeys(); changed()
+            say(n + " is on " + Engine.quickLabel(k), GREENC, 2)
+        }
+        return r
+    }
+    /// the key itself: nothing starts while a macro plays, a recording runs or anyone holds the input lock
+    func quickFired(_ id: String) {
+        if playing || recording || InputLock.shared.locked { return }
+        guard let k = QuickKeys.key(id), let s = quick.slots[id] else { return }
+        RunLog.shared.add(["event": "trigger_fired", "kind": "quick key", "name": s.name, "by": "quick key " + Engine.quickLabel(k)])
+        quickRun(id, by: .macro, source: "quick key", done: nil)
+    }
+    func quickRun(_ id: String, by: Caller, source: String, done: ((Bool, String?, Int?) -> Void)?) {
+        guard let p = quick.play(id) else { done?(false, "quick key " + id + " is empty", nil); return }
+        if p.live { runMacro(p.name, by: by, source: source, done: done) }          // recalibrated first, as every stored macro
+        else { runScript(p.text, p.name, by: by, source: source, done: done) }      // deleted from the list: the key's own copy
+    }
+    /// `macro quick ...` (Inbox.swift), arguments as a JSON list; nil = the run answers by `done` itself
+    func quickCommand(_ a: [String], done: @escaping (Bool, String?, Int?) -> Void) {
+        let k = a.count > 1 ? QuickKeys.key(a[1]) : nil
+        switch a.first ?? "list" {
+        case "list":
+            quick.load(); quick.refresh(); bindKeys(); changed()                    // the file is the truth: read again
+            done(true, QuickKeys.KEYS.map { k in
+                guard let s = quick.slots[k.id] else { return k.id + "\t-" }
+                return k.id + "\t" + s.name + (quick.play(k.id)?.live == true ? "" : "\t(not in the list any more: the key's own copy)")
+            }.joined(separator: "\n"), nil)
+        case "assign":
+            guard a.count > 2, let k else { return done(false, "quick assign <0-9 . enter + - * /> \"<macro>\" [--overwrite]", nil) }
+            switch quickAssign(k.id, a[2], overwrite: a.dropFirst(3).contains("--overwrite")) {
+            case .stored: done(true, a[2] + " is on " + Engine.quickLabel(k), nil)
+            case .taken(let w): done(false, "Do you want to overwrite macro " + w + "? Say it with --overwrite", nil)
+            case .refused(let why): done(false, why, nil)
+            }
+        case "run":
+            guard let k else { return done(false, "no such quick key", nil) }
+            quickRun(k.id, by: .claude, source: "inbox", done: done)
+        case "press":       // the real chord, through macOS, for tests: quick press <key> [row]
+            guard let k, quick.slots[k.id] != nil else { return done(false, "that quick key is empty: nothing pressed", nil) }
+            if playing || recording || InputLock.shared.locked { return done(false, "busy: a macro, a recording or the input lock", nil) }
+            guard let code = a.count > 2 && a[2] == "row" ? k.row : k.pad else { return done(false, "not on the number row", nil) }
+            MacHost.pressChord(code, QuickKeys.MODS, keypad: code == k.pad)
+            done(true, "pressed " + Engine.quickLabel(k) + " (key code \(code))", nil)
+        default: done(false, "quick list | quick assign <key> \"<macro>\" [--overwrite] | quick run <key> | quick press <key> [row]", nil)
+        }
     }
 
     // MARK: v45, AUTO-RUN (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active")
@@ -1090,6 +1153,15 @@ final class MacHost: ScriptHost {
     func keyEvent(_ c: CGKeyCode, _ down: Bool, _ mods: [String]) {
         guard let ev = CGEvent(keyboardEventSource: src, virtualKey: c, keyDown: down) else { return }
         ev.flags = KeyMap.keyFlags(c, mods); ev.markedPost()
+    }
+    /// v59: one chord with no script running, as the keyboard sends it (`macro quick press`, for tests)
+    static func pressChord(_ code: Int, _ mods: [String], keypad: Bool) {
+        let src = CGEventSource(stateID: .privateState)
+        for down in [true, false] {
+            guard let ev = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: down) else { continue }
+            var f = KeyMap.keyFlags(CGKeyCode(code), mods); if keypad { f.insert(.maskNumericPad) }
+            ev.flags = f; ev.markedPost()
+        }
     }
     func key(_ mods: [String], _ name: String) throws {
         try check()

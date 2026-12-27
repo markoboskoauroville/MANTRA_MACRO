@@ -209,6 +209,9 @@ final class Settings {
         for a in ACTIONS where a.id != except {
             if let b = keys[a.id], b.key == key, sameMods(b.mods, mods) { return a.label }
         }
+        if sameMods(mods, QuickKeys.MODS), let c = KeyMap.codes[key], let q = QuickKeys.KEYS.first(where: { $0.pad == c || $0.row == c }) {
+            return "quick key " + q.label                        // v59: ⌃⌥⌘ + the keypad and the digits
+        }
         if Slots.ORDER.contains(key) {
             if except != "loadMods", sameMods(loadMods, mods) { return "loading slot " + key }
             if except != "runMods", sameMods(runMods, mods) { return "running slot " + key }

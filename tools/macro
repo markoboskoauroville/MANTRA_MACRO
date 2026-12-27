@@ -23,6 +23,7 @@
 #     next-display previous-display; display = number or name part ("BenQ", "MacBook")
 #   macro win-minimize|win-maximize|win-restore|win-top|win-bottom "<title>"
 #   macro layout new|save|run|delete "<name>"  /  macro layout list   every visible window's place, brought back (opens missing apps) (v21)
+#   macro quick list | quick assign <key> "<name>" [--overwrite] | quick run <key>   the 16 keypad keys, ⌃⌥⌘ + key (v59)
 #   macro trigger "<name>" [key] [on|off]   that macro's own key (f1, ctrl+alt+k) on or off; no key/state = report (v14)
 #   macro fn <function>             do what a top-row key does: brightness-down|up, screen-brightness-down|up (the Mac screen), external-brightness-down|up (every attached external monitor, DDC), keyboard-light-down|up|max|off, mission-control,
 #     launchpad, spotlight, dictation, do-not-disturb, previous, play-pause, next, mute, volume-down|up (v45); macro fn-list
@@ -176,6 +177,8 @@ case "$1" in
   win-minimize|win-maximize|win-restore|win-top|win-bottom) printf '%s: %s\n' "$1" "$2" > "$IN/$id.part" ;;
   layout) printf 'layout-%s: %s\n' "$2" "$3" > "$IN/$id.part" ;;
   trigger) printf 'trigger: %s | %s | %s\n' "$2" "$3" "$4" > "$IN/$id.part" ;;
+  quick) shift; payload=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@") || exit 2      # v59
+         printf 'quick: %s\n' "$payload" > "$IN/$id.part"; if [ "$1" = run ]; then set -- quick-run "quick key $2"; else set -- quick; fi ;;
   fn) printf 'fn: %s\n' "$2" > "$IN/$id.part" ;;
   fn-list) printf 'fn-list:\n' > "$IN/$id.part" ;;
   fn-key) printf 'fn-key: %s | %s | %s\n' "$2" "$3" "$4" > "$IN/$id.part" ;;
@@ -194,7 +197,7 @@ esac
 # and replayed where he was afterwards, a 2.5 s linger so the same session's next `macro do` continues without a hand-back
 # in between. MACRO_GUARD=0 / GUARD=0 skips it. Overridden by Marko: the engine refuses the run itself.
 case "$1" in
-  run|do|click-text)
+  run|do|click-text|quick-run)
     if [ "${MACRO_GUARD:-1}" != 0 ] && [ "${GUARD:-1}" != 0 ] && command -v guard >/dev/null 2>&1; then
       secs=$(( ${MACRO_TIMEOUT:-120} + 5 ))
       why=$(printf 'Macro Recorder: %s %s' "$1" "$(printf '%s' "${MACRO_WHAT:-$2}" | head -c 60)" | tr -d '"\\' | tr '\n' ' ')
@@ -227,6 +230,8 @@ case "$1:$r" in
   layout:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   lock:*'"ok":true'*|unlock:*'"ok":true'*|lock-status:*'"ok":true'*|request:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
   lock:*|unlock:*|lock-status:*|request:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
+  quick:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
+  quick*:*'"ok":false'*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   fn*:*'"ok":true'*|autorun:*'"ok":true'*|keyremap:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;
   fn*:*|autorun:*|keyremap:*) printf 'error: %s\n' "${msg:-$r}"; exit 1 ;;
   win-*:*'"ok":true'*) printf '%s\n' "$msg"; exit 0 ;;

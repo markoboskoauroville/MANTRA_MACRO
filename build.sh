@@ -11,8 +11,9 @@ NAME="Macro Recorder (Mantra)"
 APP="build/$NAME.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # one app for Apple Silicon and Intel (v7: released to everyone, 31.10.2026)
-swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -o build/MacroRecorder-arm64 app/*.swift
-swiftc -O -swift-version 5 -parse-as-library -target x86_64-apple-macos14.0 -o build/MacroRecorder-x86_64 app/*.swift
+swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -o build/MacroRecorder-arm64 app/*.swift & ARM=$!
+swiftc -O -swift-version 5 -parse-as-library -target x86_64-apple-macos14.0 -o build/MacroRecorder-x86_64 app/*.swift & X86=$!
+wait $ARM; wait $X86      # v59: both at the same time
 lipo -create build/MacroRecorder-arm64 build/MacroRecorder-x86_64 -output "$APP/Contents/MacOS/MacroRecorder"
 # the icon carries the version (version-visible.md): drawn again at every build
 (cd icon && swift make_icon.swift "$V" >/dev/null)

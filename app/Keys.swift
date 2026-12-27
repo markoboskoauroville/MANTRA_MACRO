@@ -123,13 +123,17 @@ final class Hotkeys {
         refs = []; actions = [:]
     }
     @discardableResult func bind(_ b: Binding, _ fn: @escaping () -> Void) -> Bool {
-        install()
         guard let code = KeyMap.codes[b.key] else { return false }
+        return bind(code: code, mods: b.mods, fn)
+    }
+    /// v59: by the key itself (the keypad and the number row, whatever the layout types there)
+    @discardableResult func bind(code: Int, mods: [String], _ fn: @escaping () -> Void) -> Bool {
+        install()
         var m: UInt32 = 0
-        if b.mods.contains("cmd") { m |= UInt32(cmdKey) }
-        if b.mods.contains("alt") { m |= UInt32(optionKey) }
-        if b.mods.contains("ctrl") { m |= UInt32(controlKey) }
-        if b.mods.contains("shift") { m |= UInt32(shiftKey) }
+        if mods.contains("cmd") { m |= UInt32(cmdKey) }
+        if mods.contains("alt") { m |= UInt32(optionKey) }
+        if mods.contains("ctrl") { m |= UInt32(controlKey) }
+        if mods.contains("shift") { m |= UInt32(shiftKey) }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x4D414352), id: next)    // "MACR"
         guard RegisterEventHotKey(UInt32(code), m, id, GetApplicationEventTarget(), 0, &ref) == noErr, let r = ref else { return false }

@@ -33,10 +33,12 @@
 // computer and you are working in the background ... You can use the computer now."): `macro blob "<text>"` (Blob.swift): a
 // quiet panel top centre on the screen where he works, never takes focus; and by itself, when the input lock is released and
 // no other lock follows within two seconds, "You can use the computer now". POST :8829/blob, GET /blobs, ~/.mantra_macro/blob_log.jsonl.
+// v59 (27.12.2026, Marko: "we are writing macro to numeric keyboard numbers"): QUICK ASSIGN, the drop-down at the end of the
+// command row: a macro is stored under one of the 16 keypad keys and runs with ⌃⌥⌘ + that key (QuickKeys.swift, `macro quick`).
 import AppKit
 import SwiftUI
 
-let VERSION = 58
+let VERSION = 59
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

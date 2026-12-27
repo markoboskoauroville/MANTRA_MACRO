@@ -201,6 +201,11 @@ final class Inbox {
             }
             return finish(id, r.0, r.1, nil)
         }
+        // v59: "quick: <JSON list>": list | assign <key> <macro> [--overwrite] | run <key> | press <key> [row]
+        if trimmed.hasPrefix("quick:") {
+            let a = (try? JSONSerialization.jsonObject(with: Data(trimmed.dropFirst("quick:".count).utf8))) as? [String] ?? []
+            return Engine.shared.quickCommand(a) { ok, msg, line in self.finish(id, ok, msg, line) }
+        }
         // v14: "trigger: <name> | <key> | on|off" (key and state optional), answered at once, nothing played
         if trimmed.hasPrefix("trigger:") {
             let parts = trimmed.dropFirst("trigger:".count).split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }

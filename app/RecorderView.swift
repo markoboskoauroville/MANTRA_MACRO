@@ -537,9 +537,55 @@ struct MainView: View {
             toolbarButton("Edit") { editCurrent() }
             toolbarButton("Delete ⌫") { deleteSelection() }
             toolbarButton("Search & replace") { showReplace = true }
+            quickMenu
         }
         .padding(.horizontal, 12).frame(height: 62)
         .background(Color.card.opacity(0.7))
+    }
+
+    // MARK: v59, QUICK ASSIGN (Marko, 27.12.2026: "drop-down menu in the far right in the line of commands"): the 16 keypad keys
+
+    private var quickMenu: some View {
+        Menu {
+            SwiftUI.Section("Store this macro under a key; ⌃⌥⌘ + the key runs it") {
+                ForEach(QuickKeys.KEYS, id: \.id) { k in
+                    Button(k.label + "    " + (e.quick.slots[k.id]?.name ?? "empty")) { quickAssign(k) }
+                }
+            }
+        } label: {
+            Label("Quick assign", systemImage: "square.grid.3x3.fill").font(.system(size: 12, weight: .semibold))
+                .foregroundColor(e.quick.slots.isEmpty ? .white : .on).frame(minWidth: 76, minHeight: 32)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help("store this macro under a key of the numeric keypad; ⌃⌥⌘ and that key run it (a digit also on the number row)")
+        .accessibilityIdentifier("quick-assign")
+    }
+
+    private func quickAssign(_ k: QuickKeys.Key) {
+        if e.recording { _ = e.stopRecording(); if e.current == nil { rows = RecorderRows.parse(e.text ?? "") } }
+        if !previewing && (dirty || e.current == nil) {          // what the window shows is what is stored: saved first
+            guard !rows.isEmpty else { e.say("record or open a macro first", ORANGEC, 3); return }
+            if e.current == nil && (macroName.trimmingCharacters(in: .whitespaces).isEmpty || Macros.exists(Macros.clean(macroName))) {
+                let base = Macros.croName()
+                macroName = ([base] + (2...99).map { base + " (\($0))" }).first { !Macros.exists($0) } ?? base
+            }
+            saveNamedMacro()
+            guard !dirty, e.current != nil else { return }
+        }
+        let n = previewing ? macroName : e.current ?? ""
+        var r = e.quickAssign(k.id, n, overwrite: false)
+        if case .taken(let was) = r {
+            NSApp.activate(ignoringOtherApps: true)
+            let a = NSAlert()
+            a.messageText = "Do you want to overwrite macro " + was + "?"
+            a.informativeText = "It is stored under " + Engine.quickLabel(k) + ". " + n + " takes its place there."
+            a.addButton(withTitle: "Overwrite")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            r = e.quickAssign(k.id, n, overwrite: true)
+        }
+        if case .refused(let why) = r { e.say(why, ORANGEC, 4) }
     }
 
     @ViewBuilder
@@ -924,7 +970,7 @@ struct MainView: View {
             Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
                 .foregroundColor(.sand).frame(minWidth: 76, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
-        }.menuStyle(.borderlessButton)
+        }.menuStyle(.borderlessButton).fixedSize()          // v59: as wide as its word, so the row has room for Quick assign
     }
 
     private func toolbarButton(_ title: String, _ action: @escaping () -> Void) -> some View {
