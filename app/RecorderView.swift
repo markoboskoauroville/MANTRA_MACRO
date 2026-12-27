@@ -309,15 +309,21 @@ struct MainView: View {
         .onAppear {
             reload()
             installKeys()
+            bridge.shown = shownMacro
         }
         .onChange(of: e.tick) { _ in if !dirty && !actionEditorOpen { reload() } }
         .onChange(of: e.current) { _ in
             if actionEditorOpen { applyEdit() }          // v43: what is typed in the editor is not lost when another macro comes into the player
             if !dirty { reload() }
         }
+        .onChange(of: shownMacro) { bridge.shown = $0 }          // v60: the door tells the same
+        .onChange(of: dirty || actionEditorOpen) { bridge.unsaved = $0 }
         .onChange(of: bridge.seq) { _ in runBridge(bridge.command) }
         .frame(minWidth: 760, minHeight: 480)
     }
+
+    /// v60: the stored macro the window shows
+    private var shownMacro: String? { previewing ? macroName : e.current }
 
     private var titleBar: some View {
         HStack(spacing: 12) {
@@ -365,6 +371,15 @@ struct MainView: View {
                 NSApp.windows.first { $0.title == APP_NAME }?.level = e.settings.onTop ? .floating : .normal
                 e.changed()
             }
+            // v60 (Marko, 27.12.2026: "top right, I want to see version number"): a click looks for a new release and starts it
+            if !bridge.updateStatus.isEmpty {
+                Text(bridge.updateStatus).font(.system(size: 11)).foregroundColor(.amber).lineLimit(1).fixedSize()
+            }
+            Button(action: { Updater.click() }) {
+                Text("v" + BUNDLE_VERSION).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundColor(.sand)
+                    .fixedSize().padding(.vertical, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("the version; a click looks for a new one and installs it").accessibilityIdentifier("version")
             Button(action: { InputCapture.shared.cancel(); close() }) { Image(systemName: "xmark") }
                 .buttonStyle(.plain).foregroundColor(.off).frame(width: 24, height: 24)
         }
@@ -491,7 +506,7 @@ struct MainView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { playShown() }
             transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec) { e.toggleRecording() }
             transportButton("Stop", "stop.fill", .sand) { e.stopAll() }
@@ -538,6 +553,7 @@ struct MainView: View {
             toolbarButton("Delete ⌫") { deleteSelection() }
             toolbarButton("Search & replace") { showReplace = true }
             quickMenu
+            keypadSwitch
         }
         .padding(.horizontal, 12).frame(height: 62)
         .background(Color.card.opacity(0.7))
@@ -553,13 +569,33 @@ struct MainView: View {
                 }
             }
         } label: {
-            Label("Quick assign", systemImage: "square.grid.3x3.fill").font(.system(size: 12, weight: .semibold))
+            // v60: the signs of the keys this macro is on, in place of the words; more than eight stand in two lines
+            let on = e.quick.signs(shownMacro), half = on.count > 8 ? 8 : on.count
+            let words = on.isEmpty ? "Quick assign" : on.prefix(half).joined(separator: " ")
+                + (on.count > half ? "\n" + on.dropFirst(half).joined(separator: " ") : "")
+            Label(words, systemImage: "square.grid.3x3.fill").font(.system(size: on.count > 8 ? 10 : 12, weight: .semibold))
                 .foregroundColor(e.quick.slots.isEmpty ? .white : .on).frame(minWidth: 76, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("store this macro under a key of the numeric keypad; ⌃⌥⌘ and that key run it (a digit also on the number row)")
         .accessibilityIdentifier("quick-assign")
+    }
+
+    // MARK: v60, KEYPAD ALONE (Marko: "my numeric key become a hotkey trigger without any of modifier keys. So there should be a switch.")
+
+    private var keypadSwitch: some View {
+        let on = e.settings.keypadAlone
+        return Button(action: { e.setKeypadAlone(!on) }) {
+            VStack(spacing: 3) {
+                Capsule().fill(on ? Color.on : .white).frame(width: 30, height: 16)
+                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.ground).frame(width: 12, height: 12).padding(2) }
+                Text("KEYPAD").font(.system(size: 8, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .white)
+            }.fixedSize().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "KEYPAD ALONE is on: a keypad key with a macro runs it by itself and does not type" : "KEYPAD ALONE is off: the keypad types; ⌃⌥⌘ and the key run a macro")
+        .accessibilityIdentifier("keypad-alone").accessibilityLabel("Keypad alone").accessibilityValue(on ? "on" : "off")
     }
 
     private func quickAssign(_ k: QuickKeys.Key) {
@@ -960,7 +996,7 @@ struct MainView: View {
     private func transportButton(_ title: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
-                .foregroundColor(color).frame(minWidth: 66, minHeight: 32)
+                .foregroundColor(color).fixedSize().padding(.horizontal, 6).frame(minWidth: 66, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
         }.buttonStyle(.plain)
     }
@@ -975,7 +1011,7 @@ struct MainView: View {
 
     private func toolbarButton(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-            .foregroundColor(.sand).padding(.horizontal, 7).padding(.vertical, 5).contentShape(Rectangle())
+            .fixedSize().foregroundColor(.sand).padding(.horizontal, 7).padding(.vertical, 5).contentShape(Rectangle())
     }
 
     // MARK: CAPTURE: each one fills the fields of the dialog it is pressed in (InputCapture.swift)

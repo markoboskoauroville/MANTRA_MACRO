@@ -7,6 +7,9 @@
 //   POST /ui/select {line} / /ui/edit {line}   selects line N (from 1) / opens its Edit dialog
 //   POST /ui/close-dialog              closes the dialog (a capture that waits in it is cancelled)
 //   POST /ui/reset                     the window shows the player's macro again
+//   GET /ui                            v60: version, quick_keys ("7 8"), keypad_alone, update_status, unsaved, shown_macro
+//   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
+//                                      POST /ui/load {macro}: a stored macro into the player
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -14,8 +17,33 @@ import SwiftUI
 final class UIBridge: ObservableObject {
     static let shared = UIBridge()
     @Published var seq = 0
+    @Published var updateStatus = ""         // v60: the updater's short line, beside the version
+    var shown: String?                       // v60: the macro the window shows
+    var unsaved = false                      // v60: changes in the window that are in no file
     var command: [String: Any] = [:]
     func send(_ c: [String: Any]) { command = c; seq += 1 }
+}
+
+/// v60: the version as the bundle says it (build.sh writes it there from VERSION)
+let BUNDLE_VERSION = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? String(VERSION)
+
+extension Updater {
+    /// why the app may not restart now; nil = it may
+    static var holdBack: String? {
+        let e = Engine.shared
+        if InputLock.shared.state == .on || GuardBook.shared.finishing { return "a session holds the keyboard" }
+        if e.playing { return "a macro runs" }
+        if e.recording { return "recording" }
+        if UIBridge.shared.unsaved { return "save the macro first" }
+        if !EditorWindow.open.isEmpty { return "close the editor first" }
+        if InputCapture.shared.armed || e.capturing != nil || NSApp.modalWindow != nil { return "a question is open" }
+        return nil
+    }
+    /// the version at the top right: look for a new release and start it
+    static func click() {
+        if let why = holdBack { UIBridge.shared.updateStatus = why; return }
+        checkAtStart(delay: 0, manual: true)
+    }
 }
 
 enum UIApi {
@@ -40,8 +68,24 @@ enum UIApi {
              ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"):
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
+        case ("POST", "/ui/update"):              // v60: the click on the version
+            Updater.click()
+            return (["ok": true, "update_status": UIBridge.shared.updateStatus], 200)
+        case ("POST", "/ui/load"):                // v60: {macro}: the stored macro comes into the player, as a pick in the list does
+            let e = Engine.shared, n = j["macro"] as? String ?? ""
+            if UIBridge.shared.unsaved || e.playing || e.recording { return (["ok": false, "error": "unsaved changes, a macro or a recording"], 409) }
+            guard Macros.exists(n), e.loadMacro(n, quiet: true) else { return (["ok": false, "error": "no macro called " + n], 404) }
+            return (["ok": true, "shown_macro": n], 200)
+        case ("POST", "/ui/keypad-alone"):        // v60: {on: true|false}
+            guard let on = j["on"] as? Bool else { return (["ok": false, "error": "send {\"on\": true} or {\"on\": false}"], 409) }
+            Engine.shared.setKeypadAlone(on)
+            return (["ok": true, "keypad_alone": on], 200)
         case ("GET", "/ui"):
-            return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed], 200)
+            let e = Engine.shared, shown = UIBridge.shared.shown ?? e.current        // never opened yet: the player's macro
+            return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
+                     "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
+                     "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
+                     "keypad_alone": e.settings.keypadAlone], 200)
         default:
             return (["error": "no such route"], 404)
         }

@@ -33,12 +33,19 @@ import Foundation
         _ = q.assign("7", "A", overwrite: true)
         check(make().slots["7"]?.name == "A" && make().slots["7"]?.text == "Sleep 1", "after a restart: read back from the file")
 
+        check(q.signs("A") == ["7"] && q.signs("B") == [] && q.signs(nil) == [], "v60: the sign of the key A is on, none for B")
+        _ = q.assign("8", "A", overwrite: false); _ = q.assign("enter", "A", overwrite: false)
+        check(q.signs("A") == ["7", "8", "↵"], "v60: a macro under three keys shows all three")
+        _ = q.assign("8", "B", overwrite: true); _ = q.assign("enter", "B", overwrite: true)
+        check(q.signs("A") == ["7"] && q.signs("B") == ["8", "↵"], "v60: overwritten: the sign goes to the other macro")
+
         macros["A"] = "Sleep 11"
         check(q.play("7")?.text == "Sleep 11" && q.play("7")?.live == true, "an edited macro: the key plays the new text")
         macros["C"] = macros.removeValue(forKey: "A"); q.renamed("A", "C")
         check(q.play("7")?.name == "C" && make().slots["7"]?.name == "C", "renamed: the key follows, also after a restart")
 
         q.willDelete("C"); macros["C"] = nil
+        check(q.signs("C") == [], "v60: a deleted macro has no sign")
         let r = make()
         check(r.play("7")?.text == "Sleep 11" && r.play("7")?.live == false, "deleted and restarted: the key plays its own copy")
         macros["C"] = "Sleep 99"

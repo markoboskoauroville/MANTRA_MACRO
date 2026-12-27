@@ -35,10 +35,13 @@
 // no other lock follows within two seconds, "You can use the computer now". POST :8829/blob, GET /blobs, ~/.mantra_macro/blob_log.jsonl.
 // v59 (27.12.2026, Marko: "we are writing macro to numeric keyboard numbers"): QUICK ASSIGN, the drop-down at the end of the
 // command row: a macro is stored under one of the 16 keypad keys and runs with ⌃⌥⌘ + that key (QuickKeys.swift, `macro quick`).
+// v60 (27.12.2026, Marko: "top right, I want to see version number"): v<N> at the top right, a click updates; the updater asks no
+// question and waits while a macro runs, a session holds the keyboard or something is unsaved. The signs of the keys the shown
+// macro is on stand beside the Quick assign icon. KEYPAD ALONE: a switch; a keypad key with a macro runs it with no modifiers.
 import AppKit
 import SwiftUI
 
-let VERSION = 59
+let VERSION = 60
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -57,6 +60,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--blob-shot"), i + 2 < CommandLine.arguments.count {
             let k = i + 3 < CommandLine.arguments.count ? BlobKind(rawValue: CommandLine.arguments[i + 3]) ?? .info : .info
             BlobCenter.shared.shot(CommandLine.arguments[i + 2], kind: k, to: CommandLine.arguments[i + 1]); return
+        }
+        // v60: --window-shot <file.png> <width> <quick.json> "<macro>" [alone]: the window drawn off screen, with that key file (nothing
+        // of his is read or written but the macro's text; no engine, no keys, no server)
+        if let i = CommandLine.arguments.firstIndex(of: "--window-shot"), i + 4 < CommandLine.arguments.count {
+            let a = CommandLine.arguments
+            e.quick = QuickKeys(file: a[i + 3], read: { Macros.read($0).text }); e.quick.load()
+            e.current = a[i + 4]; e.settings.keypadAlone = a.contains("alone")
+            UIBridge.shared.updateStatus = "newest version"
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Double(a[i + 2]) ?? 1100, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+            let v = NSHostingView(rootView: MainView(close: {}, quit: {}, edit: { _ in }, docs: {}))
+            w.contentView = v
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                v.layoutSubtreeIfNeeded()
+                if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: r)
+                    try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[i + 1]))
+                }
+                exit(0)
+            }
+            return
         }
         mainMenu()
         // v34: a lock left by a run that ended while it was held is cleared and written down; his hands' app is followed;
@@ -92,13 +115,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if k != self?.lastPerm { self?.lastPerm = k; self?.e.changed() }
         }
         Overlay.shared.render()                  // v29: PAUSED shows at once when it was paused before the restart
-        Updater.checkAtStart()                   // v29: asks to update when a newer release is Latest
+        Updater.onStatus = { UIBridge.shared.updateStatus = $0 }
+        Updater.mayRestart = { Updater.holdBack == nil }
+        Updater.checkAtStart()                   // v60: a newer Latest release is installed with no question
     }
     // v7 (31.10.2026, released on its own, no longer opened from the star): an icon in the menu bar, red while it
     // records and green while it plays, with the window, record, play and quit
     var iconColour: NSColor = COPPERC
-    static func coloredIcon(_ c: NSColor) -> NSImage? {
-        let base = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Macro Recorder")
+    var iconKeypad = false                       // v60: the dots of a keypad instead of the ring while KEYPAD ALONE is on
+    static func coloredIcon(_ c: NSColor, keypad: Bool = false) -> NSImage? {
+        let base = NSImage(systemSymbolName: keypad ? "circle.grid.3x3.fill" : "record.circle", accessibilityDescription: "Macro Recorder")
         guard let img = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [c])) else { return base }
         img.isTemplate = false
         return img
@@ -118,6 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(withTitle: "Play / Stop (⌃⌥⌘P)", action: #selector(playFromMenu), keyEquivalent: "").target = self
         let pi = NSMenuItem(title: "Pause macros", action: #selector(pauseFromMenu), keyEquivalent: "")
         pi.target = self; m.addItem(pi); pauseItem = pi
+        let al = NSMenuItem(title: "Keypad alone runs macros", action: #selector(aloneFromMenu), keyEquivalent: "")
+        al.target = self; m.addItem(al); aloneItem = al
         m.addItem(.separator())
         m.addItem(withTitle: "Website and donations", action: #selector(siteFromMenu), keyEquivalent: "").target = self
         m.addItem(withTitle: "Quit Macro Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -140,7 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let tint: NSColor? = paused ? ORANGEC : s.e.recording ? .systemRed : (s.e.playing ? .systemGreen : COPPERC)   // v52: idle icon in copper #e8a07a
             // v52: a coloured (non-template) icon: copper when idle, red/green/orange for the other states
             let ic = tint ?? COPPERC
-            if s.iconColour != ic { s.iconColour = ic; b.image = Self.coloredIcon(ic) }
+            let pad = s.e.settings.keypadAlone
+            if s.iconColour != ic || s.iconKeypad != pad { s.iconColour = ic; s.iconKeypad = pad; b.image = Self.coloredIcon(ic, keypad: pad) }
+            if s.aloneItem?.state != (pad ? .on : .off) { s.aloneItem?.state = pad ? .on : .off }
             let title = paused ? "Resume macros (PAUSED)" : "Pause macros"
             if s.pauseItem?.title != title { s.pauseItem?.title = title }
             let dt = Dashboard.shared.menuTitle()
@@ -151,6 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var dashItem: NSMenuItem?
     @objc func openDashboard() { DashboardWindow.show() }
     var pauseItem: NSMenuItem?
+    var aloneItem: NSMenuItem?
+    @objc func aloneFromMenu() { e.setKeypadAlone(!e.settings.keypadAlone) }
     @objc func pauseFromMenu() { if PauseGate.shared.paused { PauseGate.shared.resume(by: "menu") } else { PauseGate.shared.pause(by: "menu") } }
     @objc func recordFromMenu() { e.toggleRecording() }
     @objc func playFromMenu() { e.playing ? e.stopPlaying() : e.play() }
@@ -184,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           backing: .buffered, defer: false)
         window.title = "Macro Recorder (Mantra)"; window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
-        window.minSize = NSSize(width: 1000, height: 480)
+        window.minSize = NSSize(width: 1100, height: 480)          // v60: the command row whole
         window.backgroundColor = GROUND
         window.center()
         window.level = e.settings.onTop ? .floating : .normal

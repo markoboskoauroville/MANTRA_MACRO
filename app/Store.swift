@@ -124,6 +124,7 @@ final class Settings {
     // v45 (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active"): the macros that are active
     // whenever the app runs. With a key: the key is armed at every start (LOAD by itself). Without a key: it runs once at start.
     var autorun = Set<String>()
+    var keypadAlone = false            // v60: a keypad key with a macro runs it with no modifier keys
     var pausedHK = Set<String>()       // v49: macros paused in the Dashboard; remembered across restarts ("pausedKeys" in settings.json)
 
     static let SPEEDS = [0.5, 1, 2, 4, 8]
@@ -138,6 +139,7 @@ final class Settings {
         autoSmall = (j["autoSmall"] as? Bool) ?? true
         onTop = (j["onTop"] as? Bool) ?? false
         autoRecal = (j["autoRecal"] as? Bool) ?? true
+        keypadAlone = (j["keypadAlone"] as? Bool) ?? false
         recordMousePaths = (j["recordMousePaths"] as? Bool) ?? false
         minMouseMovement = (j["minMouseMovement"] as? Double) ?? 5
         mouseSensitivity = (j["mouseSensitivity"] as? Double) ?? 90
@@ -184,7 +186,7 @@ final class Settings {
         mkdirs(DIR)
         var j = raw
         j["speed"] = speed; j["clickDelay"] = clickDelay; j["ignoreTravel"] = ignoreTravel
-        j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal
+        j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal; j["keypadAlone"] = keypadAlone
         j["current"] = current ?? NSNull()
         j["recordMousePaths"] = recordMousePaths; j["minMouseMovement"] = minMouseMovement
         j["mouseSensitivity"] = mouseSensitivity; j["combineText"] = combineText; j["minWaitMs"] = minWaitMs

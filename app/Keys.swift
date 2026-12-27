@@ -152,6 +152,7 @@ final class KeyCapture {
                timeout: TimeInterval = 15) {
         stop()
         self.id = id
+        KeyRemap.shared.capturing = true
         Hotkeys.shared.unbindAll()        // a chord already bound would be swallowed by its hot key before we see it
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let name = KeyMap.names[Int(e.keyCode)] ?? ""
@@ -164,5 +165,6 @@ final class KeyCapture {
     func stop() {
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil; timer?.invalidate(); timer = nil; id = nil
+        KeyRemap.shared.capturing = false
     }
 }

@@ -430,11 +430,16 @@ final class KeyRemap {
     // main run loop it waited for whatever this app was doing. The callback reads only `plan`, made ready on the main thread
     // (the key names come from the keyboard layout, which only the main thread may ask).
     private struct Armed { let index: Int; let mods: [String]; let codes: Set<Int>; let sys: Set<Int>; let paused: Bool }
-    private struct Plan { var armed: [Armed] = []; var learning = false; var names: [Int: String] = [:]; var sysNames: [Int: String] = [:]; var held = Set<String>() }
+    private struct Plan { var armed: [Armed] = []; var learning = false; var names: [Int: String] = [:]; var sysNames: [Int: String] = [:]; var held = Set<String>(); var pads: [Int: String] = [:] }
     private var plan = Plan()
     private let planLock = NSLock()
     private lazy var tap = TapGuard("macro keys", types: [.keyDown, .keyUp], extra: 1 << 14, log: { NSLog("[keys] %@", $0) },
                                     onGap: { [weak self] in self?.forgetHeld() }) { [weak self] type, e in self?.handle(type, e) ?? false }
+    /// v60, KEYPAD ALONE: keypad code -> quick key, empty while the switch is off. Only the bare key: with a modifier it is not ours.
+    var pads: [Int: String] = [:]
+    var onPad: ((String) -> Void)?
+    var recording = false { didSet { if recording != oldValue { publish() } } }     // the keypad types while he records
+    var capturing = false { didSet { if capturing != oldValue { publish() } } }     // and while the app waits for a key
     private(set) var problem: String?
     private(set) var replaced = 0
     private(set) var lastLine = ""
@@ -448,7 +453,7 @@ final class KeyRemap {
     @discardableResult func arm(_ list: [Entry]) -> Bool {
         entries = list.filter { FnRow.safeTrigger($0.mods, $0.key) }
         publish()
-        if entries.isEmpty && learning == nil { stopTap(); return true }
+        if entries.isEmpty && pads.isEmpty && learning == nil { stopTap(); return true }
         return startTap()
     }
     /// made again, so it stands at the head of the chain (BetterDisplay or SoundSource may have made theirs after ours)
@@ -480,7 +485,8 @@ final class KeyRemap {
         var names = KeyMap.names, sysNames: [Int: String] = [:]
         for f in FnRow.KEYS.reversed() { for c in f.codes { names[c] = f.name }; for c in f.sys { sysNames[c] = f.name } }
         let learn = learning != nil
-        planLock.lock(); plan.armed = armed; plan.learning = learn; plan.names = names; plan.sysNames = sysNames; planLock.unlock()
+        let p = recording || capturing ? [:] : pads
+        planLock.lock(); plan.pads = p; plan.armed = armed; plan.learning = learn; plan.names = names; plan.sysNames = sysNames; planLock.unlock()
     }
 
     /// the next top-row key or chord he presses (any form) is handed back; Escape or the time running out gives nil
@@ -493,7 +499,7 @@ final class KeyRemap {
     private func endLearn(_ mods: [String], _ key: String?) {
         guard let f = learning else { return }
         learning = nil; learnTimer?.invalidate(); learnTimer = nil
-        if entries.isEmpty { stopTap() }
+        if entries.isEmpty && pads.isEmpty { stopTap() }
         f(mods, key)
     }
 
@@ -523,6 +529,11 @@ final class KeyRemap {
             plan.held.insert(p.id); plan.learning = false
             let m = name == nil ? [] : p.mods
             DispatchQueue.main.async { self.endLearn(m, name) }
+            return true
+        }
+        if p.mods.isEmpty, let c = p.code, let id = plan.pads[c] {
+            plan.held.insert(p.id)
+            if !p.rep { DispatchQueue.main.async { self.onPad?(id) } }
             return true
         }
         guard let a = plan.armed.first(where: { (p.sys.map($0.sys.contains) ?? p.code.map($0.codes.contains) ?? false) && sameMods($0.mods, p.mods) }) else { return false }

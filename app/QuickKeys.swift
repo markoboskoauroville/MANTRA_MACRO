@@ -31,6 +31,14 @@ final class QuickKeys {
         return KEYS.first { $0.id == w || $0.words.contains(w) }
     }
 
+    /// v60: the short sign of a key, for the row ("7", "↵")
+    static func sign(_ k: Key) -> String { k.id == "enter" ? "↵" : k.label }
+    /// v60 (Marko, 27.12.2026: "I see its number next to the icon of the Quick Assign"): the signs of the keys a macro is on
+    func signs(_ name: String?) -> [String] {
+        guard let name else { return [] }
+        return QuickKeys.KEYS.filter { if let s = slots[$0.id] { return !s.deleted && s.name == name }; return false }.map(QuickKeys.sign)
+    }
+
     private(set) var slots: [String: Slot] = [:]
     private let file: String
     private let read: (String) -> String?          // the text of a macro in the list, nil when there is none
