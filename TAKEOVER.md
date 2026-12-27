@@ -8,6 +8,16 @@ watchdog's estimate follows it (`estimateSeconds(_, speed:)`); its ceiling stays
 POST /ui/speed {speed} or {typed}; GET /ui: speed, speed_box. Tests: `python3 tests/test_speed.py play|restart` (the installed app, lease macro-recorder),
 `TESTS=LibraryTests sh tests/run_editor_tests.sh`.
 
+**v72 (27.12.2026): every recording is in the Library at once; the Library is a table.** One store: `stopRecording` writes the macro file itself (Untitled
+Macro N, or the name typed) and the row in history/ keeps only what the file cannot: length, raw events, and the last text of a deleted macro
+(`deleted`). The recorded list under MACRO is gone. `intoLibrary()` runs at every start: a recording without a macro gets a file, one whose macro says
+"recorded <that second>" is joined to it, a deleted one stays away (on Marko's Mac 13 of 19 came in, 6 were macros already). The table: NAME, DATE CREATED,
+HOTKEY; a click on a header sorts, a second turns it (`librarySort`, `libraryAsc` in settings.json; first: newest first). DATE CREATED = the file's birth
+time, or the "recorded" line of its text when that is earlier; `Macros.write` puts the birth time back after every write. Deleted macros come back from
+"Deleted (n)" beside the search. Door: GET /ui/library?sort=name|created|hotkey&order=asc|desc (his order stays), POST /ui/library/sort {by} = the click;
+POST /ui/record answers `macro`. Tests: `python3 tests/test_library_table.py` (installed app, lease macro-recorder), `TESTS=LibraryTableTests sh
+tests/run_editor_tests.sh` (DATA=<copy of ~/.mantra_macro> tries the move on real data). His data before the change: ~/.mantra_macro.2026-12-27-before-v72.
+
 **v70 (27.12.2026): the menu-bar icon is always the dots grid.** `AppDelegate.ICON`, one shape in every state; the colour alone tells it: orange = KEYPAD
 on or a macro runs, gray = off or paused, red = recording. The item is the icon + 8 px (macOS makes that 27 px), never another width. No words beside it: the
 state, the last message and the keys of KEYPAD are the first line of the menu (`statusWords`) and in the card under the pointer (`Overlay` only keeps the

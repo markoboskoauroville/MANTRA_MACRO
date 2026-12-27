@@ -311,7 +311,7 @@ enum Recal {
             out = Coords.stamp(out, "\(d.string(from: Date())): \(moved) moved, \(kept) not found (kept), the version before is in the trash folder")
             mkdirs(TRASH_DIR)
             _ = writeText(TRASH_DIR + "/" + name + " " + Macros.stamp() + " (before recalibrate).ahk", text)
-            guard writeText(Macros.ahk(name), out) else { return Result(ok: false, summary: "could not write " + name, report: rep.joined(separator: "\n")) }
+            guard Macros.write(name, out) == nil else { return Result(ok: false, summary: "could not write " + name, report: rep.joined(separator: "\n")) }
         }
         // the new view: the windows as they are now; a window not found keeps its old view
         var keep: [(RefWindow, CGImage)] = []

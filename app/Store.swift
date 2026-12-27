@@ -130,6 +130,8 @@ final class Settings {
     var keypadAlone = false            // v60: a keypad key with a macro runs it with no modifier keys
     var keypadRow = false              // v69: which keys KEYPAD takes: false = the numeric block, true = the digits above the letters ("keypadKeys")
     var keypadKeys: String { keypadRow ? "row" : "numpad" }
+    var librarySort = "created", libraryAsc = false          // v72: the column the LIBRARY is sorted by, and which way: newest first
+    static let SORTS = ["name", "created", "hotkey"]
     var pausedHK = Set<String>()       // v49: macros paused in the Dashboard; remembered across restarts ("pausedKeys" in settings.json)
 
     // v71: the speeds of the list beside Play; any other from 0.1 to 20 is typed. One setting, one reader: Engine.launchScript
@@ -165,6 +167,7 @@ final class Settings {
         minWaitMs = (j["minWaitMs"] as? Double) ?? 500
         current = j["current"] as? String
         historyRow = j["historyRow"] as? String
+        if let s = j["librarySort"] as? String, Self.SORTS.contains(s) { librarySort = s; libraryAsc = j["libraryAsc"] as? Bool ?? (s != "created") }
         slots = Slots.normalise(j["slots"])
         zones = [:]
         if let z = j["zones"] as? [String: Any] {
@@ -220,7 +223,7 @@ final class Settings {
         if autorun.isEmpty { j.removeValue(forKey: "autorun") } else { j["autorun"] = autorun.sorted() }
         j["visualTriggers"] = visualTriggers.mapValues { ["image": $0.image, "on": $0.on] as [String: Any] }
         if j["current"] is NSNull { j.removeValue(forKey: "current") }
-        j["historyRow"] = historyRow
+        j["historyRow"] = historyRow; j["librarySort"] = librarySort; j["libraryAsc"] = libraryAsc
         if let d = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: URL(fileURLWithPath: SET_FILE), options: .atomic)
         }
@@ -320,12 +323,25 @@ enum Macros {
     }
     @discardableResult static func write(_ n: String, _ text: String) -> String? {
         mkdirs(DIR, MAC_DIR)
+        let was = birth(n)
         guard writeText(ahk(n), text) else { return "cannot write " + n }
+        if let was { setCreated(n, was) }          // v72: an edit makes a new file under the old name; its date stays
         // a recording of the same name is superseded: to the trash folder, never deleted
         if has(json(n)) { mkdirs(TRASH_DIR); try? fm.moveItem(atPath: json(n), toPath: TRASH_DIR + "/" + n + " (recording).json") }
         return nil
     }
-    struct Info { var name, kind: String; var lines, events: Int; var recorded: String; var bad: Bool }
+    // v72: DATE CREATED is the birth time of the file: it goes along with a rename and into the trash, and no list can lose it
+    private static func file(_ n: String) -> String { has(ahk(n)) ? ahk(n) : json(n) }
+    static func birth(_ n: String) -> Date? { (try? fm.attributesOfItem(atPath: file(n)))?[.creationDate] as? Date }
+    static func setCreated(_ n: String, _ d: Date) { try? fm.setAttributes([.creationDate: d], ofItemAtPath: file(n)) }
+    static let stampFormat: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f }()
+    /// a name nobody has: "x", else "x (2)" ...
+    static func free(_ n: String) -> String {
+        var t = n, i = 2
+        while exists(t) { t = n + " (\(i))"; i += 1 }
+        return t
+    }
+    struct Info { var name, kind: String; var lines, events: Int; var recorded: String; var bad: Bool; var created = Date.distantPast }
     // everything the window shows about one macro, read from disk each time so a rename in the Finder shows
     static func info(_ n: String) -> Info {
         let k = kind(n) ?? "script"
@@ -340,6 +356,7 @@ enum Macros {
             }
             if let f = first, let r = f.range(of: "recorded ") { i.recorded = String(f[r.upperBound...]) }
         } else if let r = readRecording(json(n)) { i.events = r.events.count; i.recorded = r.recorded } else { i.bad = true }
+        i.created = min(birth(n) ?? Date(), stampFormat.date(from: i.recorded) ?? .distantFuture)          // recorded, or first saved
         return i
     }
     static func trash(_ n: String) -> String? {

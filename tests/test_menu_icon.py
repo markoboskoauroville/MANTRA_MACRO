@@ -31,7 +31,7 @@ if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED
 if call("/status").get("state") == "on" or call("/pause").get("paused"): sys.exit("STOPPED: the input lock is held, or he paused the macros")
 keep = {f: open(f, "rb").read() if os.path.exists(f) else None for f in (D + "/last.ahk", D + "/last.json")}
 his = json.load(open(D + "/settings.json")).get("historyRow")
-rows = {r["id"] for r in call("/history")["rows"]}; row = None
+rows = {r["id"] for r in call("/history")["rows"]}; row = made = None
 try:
     call("/ui/keypad-alone", {"on": False}); look("off", OFF, "KEYPAD off")
     call("/ui/keypad-alone", {"on": True})
@@ -42,12 +42,16 @@ try:
     until(lambda: not call("/runs")["count"], 6)
     call("/pause", {"by": "test_menu_icon"}); look("paused", OFF, "PAUSED"); call("/resume", {"by": "test_menu_icon"})
     call("/ui/record", {"on": True}); look("recording", REC, "recording")
-    row = call("/ui/record", {"on": False}).get("history_row")
+    r = call("/ui/record", {"on": False}); row, made = r.get("history_row"), r.get("macro")          # v72: a stray mouse move is a macro at once
     check(len(set(seen.values())) == 1, f"one shape, one width in all {len(seen)} states: {set(seen.values())}")
 finally:
     if call("/pause").get("paused"): call("/resume", {"by": "test_menu_icon"})
-    if call("/ui")["recording"]: row = call("/ui/record", {"on": False}).get("history_row")
-    if row and row not in rows: call("/history/delete", {"id": row})
+    if call("/ui")["recording"]: r = call("/ui/record", {"on": False}); row, made = r.get("history_row"), r.get("macro")
+    if row and row not in rows:
+        if made and made.startswith("Untitled Macro "):
+            call("/ui/library/delete", {"name": made, "confirm": True}); t = f"{D}/trash/{made}.ahk"
+            if os.path.exists(t): os.remove(t)
+        call("/history/delete", {"id": row})
     if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
     elif his: call("/history/open", {"id": his})
     for f, b in keep.items():

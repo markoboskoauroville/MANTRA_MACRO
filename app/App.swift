@@ -57,10 +57,13 @@
 // state, its colour alone tells the state; the item is as wide as the icon; the words stand in the card and in the first line of the menu.
 // v71 (27.12.2026, Marko: "in the UI, I need to have playback speed. When I play any macro, there should be speed applied"): the speed beside Play, a
 // list and a box to type into; the setting that was only in Settings > Playback. It scales every Sleep of whatever is played, never the text.
+// v72 (27.12.2026, Marko: "any recorded macro should immediately become part of library ... add columns with name and date created, and then when
+// I click on a header, I will have sorting"): a recording is a macro of the LIBRARY the moment it stops, the older ones came in once
+// (History.swift, intoLibrary); the LIBRARY is a table, a click on a header sorts it; deleted macros come back from its Deleted menu.
 import AppKit
 import SwiftUI
 
-let VERSION = 71
+let VERSION = 72
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

@@ -27,6 +27,7 @@
 //   POST /ui/name {name}               v66: typed into the name box and the box left; /ui/new: New macro; /ui/library-open {macro}: a click
 //                                      in the Library; GET /ui: name, name_box
 //   GET  /ui/library, POST /ui/library/open|run|hotkey|delete {name}   v68: the buttons of a LIBRARY row (Library.swift)
+//   GET  /ui/library?sort=name|created|hotkey&order=asc|desc, POST /ui/library/sort {by}: a click on that header   v72
 //   POST /ui/speed {speed: 2} or {typed: "2x"}   v71: the playback speed; typed = as into the box, and the box left; GET /ui: speed, speed_box
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
@@ -101,7 +102,7 @@ enum UIApi {
         guard let d = NSApp.delegate as? AppDelegate, let w = d.window else { return (["ok": false, "error": "no window yet"], 409) }
         func ask(_ op: String) { UIApi.ask(j.merging(["op": op]) { $1 }) }
         switch (method, path) {
-        case (_, _) where path == "/ui/library" || path.hasPrefix("/ui/library/"): return LibraryApi.api(method, path, j)          // v68
+        case (_, _) where path == "/ui/library" || path.hasPrefix("/ui/library/") || path.hasPrefix("/ui/library?"): return LibraryApi.api(method, path, j)          // v68
         case ("POST", "/ui/open"):
             if NSApp.isHidden { NSApp.unhideWithoutActivation() }
             d.place(test: j["display"] as? String != "saved")       // v65: only a closed window; one on the screen is never moved
@@ -142,11 +143,11 @@ enum UIApi {
             if UIBridge.shared.busy() || e.playing || e.recording { return (["ok": false, "error": "unsaved changes, a macro or a recording"], 409) }
             guard Macros.exists(n), e.loadMacro(n, quiet: true) else { return (["ok": false, "error": "no macro called " + n], 404) }
             return (["ok": true, "shown_macro": n], 200)
-        case ("POST", "/ui/record"):              // v63: {on}: the Record button; what it records is not saved as a macro
+        case ("POST", "/ui/record"):              // v63: {on}: the Record button; what it records is a macro of the Library (v72)
             let e = Engine.shared, on = j["on"] as? Bool ?? !e.recording
             if on && (UIBridge.shared.busy() || e.playing) { return (["ok": false, "error": "unsaved changes or a macro runs"], 409) }
             if on != e.recording { e.toggleRecording() }
-            return (["ok": e.recording == on, "recording": e.recording, "history_row": e.settings.historyRow ?? ""], e.recording == on ? 200 : 409)
+            return (["ok": e.recording == on, "recording": e.recording, "macro": on ? "" : e.current ?? "", "history_row": on ? "" : e.settings.historyRow ?? e.history.rows.first { $0.macro == e.current }?.id ?? ""], e.recording == on ? 200 : 409)
         case ("POST", "/ui/keypad-alone"):        // v60: {on: true|false}
             guard let on = j["on"] as? Bool else { return (["ok": false, "error": "send {\"on\": true} or {\"on\": false}"], 409) }
             Engine.shared.setKeypadAlone(on)

@@ -34,13 +34,13 @@ import SwiftUI
 
         // a recording with no name
         let a = record()
-        ok(e.history[a]?.name == "Untitled Macro 1" && Macros.list() == ["alpha", "beta"], "no name: Untitled Macro 1, not in the Library: \(e.history[a]?.name ?? "-")")
+        ok(e.history[a]?.name == "Untitled Macro 1" && Macros.list() == ["alpha", "beta", "Untitled Macro 1"] && e.current == "Untitled Macro 1", "no name: Untitled Macro 1, in the Library at once: \(e.history[a]?.name ?? "-")")
         let c = record(); ok(e.history[c]?.name == "Untitled Macro 2", "the next is 2: \(e.history[c]?.name ?? "-")")
         Macros.write("untitled macro 3", "Sleep 3\n"); let d = record()
         ok(e.history[d]?.name == "Untitled Macro 4", "a number the Library has is not free: \(e.history[d]?.name ?? "-")")
         // naming it saves it into the Library, with its text
         ui(["op": "name", "name": "my/first"]); let t = e.history[d]?.text ?? "?"
-        ok(e.current == "my-first" && Macros.read("my-first").text == t && e.history[d]?.macro == "my-first" && !b.unsaved, "typing a name puts it into the Library: \(Macros.list())")
+        ok(e.current == "my-first" && Macros.read("my-first").text == t && e.history[d]?.macro == "my-first" && !b.unsaved, "typing a name names it: \(Macros.list())")
         ui(["op": "name", "name": "second"])
         ok(e.current == "second" && !Macros.exists("my-first") && Macros.read("second").text == t && e.history[d]?.macro == "second", "another name renames it")
         ui(["op": "name", "name": "alpha"]); ok(e.current == "second" && Macros.read("alpha").text == "Sleep 1\n", "a name that is there is refused, nothing written over")
@@ -70,7 +70,7 @@ import SwiftUI
         ui(["op": "new"]); ui(["op": "name", "name": "written"]); ui(["op": "key", "chars": "Sleep 8"]); ui(["op": "save"])
         ok(Macros.read("written").text == "Sleep 8" && e.pending == nil, "named, then written by hand")
         ui(["op": "new"]); ui(["op": "name", "name": "stale"]); _ = e.loadMacro("alpha", quiet: true); let g = record()
-        ok(!Macros.exists("stale") && e.history[g]?.macro == nil, "a name given to an empty macro he left goes to no other recording")
+        ok(!Macros.exists("stale") && Macros.isUntitled(e.history[g]?.macro ?? ""), "a name given to an empty macro he left goes to no other recording")
         ui(["op": "new"]); ui(["op": "key", "chars": "Sleep 9"]); ui(["op": "save"])
         ok(e.current?.hasPrefix("Untitled Macro ") == true && Macros.read(e.current ?? "").text == "Sleep 9", "written and saved with no name: \(e.current ?? "-")")
         ok(Macros.read("alpha").text == "Sleep 1\n" && Macros.read("beta").text == "Sleep 2\n", "the macros that were there are as they were")

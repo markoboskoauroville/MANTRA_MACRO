@@ -1,9 +1,36 @@
 // Library.swift: v68 (27.12.2026, Marko: "Each macro listed there has action buttons: Open, it's open in editor, Run, it's run now,
 // Hotkey, assign any hotkey on the keyboard, Delete"). What the four buttons of a LIBRARY row do, and their door. The key lives where the
-// KEY control keeps it (settings.json "triggers"); a deleted macro stays in the recorded list and its file goes to the trash folder.
+// KEY control keeps it (settings.json "triggers"); a deleted macro can come back and its file goes to the trash folder.
+// v72: the rows as a table: sorted by name, date created or key.
 import Foundation
 
 extension Engine {
+    static let createdFormat: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "dd.MM.yyyy HH:mm"; return f }()
+    /// the rows of the LIBRARY in the order he chose, or in the one asked for
+    func libraryRows(_ search: String = "", by: String? = nil, asc: Bool? = nil) -> [Macros.Info] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), by = by ?? settings.librarySort, asc = asc ?? settings.libraryAsc
+        let list = Macros.list().filter { q.isEmpty || $0.lowercased().contains(q) }.map(Macros.info)
+        func names(_ a: Macros.Info, _ b: Macros.Info) -> Bool { let c = a.name.localizedStandardCompare(b.name); return c == .orderedSame ? a.name < b.name : c == .orderedAscending }
+        let up: (Macros.Info, Macros.Info) -> Bool
+        switch by {
+        case "created": up = { $0.created == $1.created ? names($0, $1) : $0.created < $1.created }
+        case "hotkey":          // the macros that have a key first
+            let label = settings.triggers.mapValues { keyLabel(Binding(mods: $0.mods, key: $0.key)) }
+            up = { a, b in
+                guard let x = label[a.name] else { return label[b.name] == nil && names(a, b) }
+                guard let y = label[b.name] else { return true }
+                return x == y ? names(a, b) : x.localizedStandardCompare(y) == .orderedAscending
+            }
+        default: up = names
+        }
+        return list.sorted { asc ? up($0, $1) : up($1, $0) }
+    }
+    /// a click on a header: sorted by it, the newest date first and the others from A; a second click turns the order
+    func librarySortClick(_ by: String) {
+        guard Settings.SORTS.contains(by) else { return }
+        settings.libraryAsc = settings.librarySort == by ? !settings.libraryAsc : by != "created"
+        settings.librarySort = by; settings.save(); changed()
+    }
     func isRunning(_ n: String) -> Bool { activeRuns.contains { $0.name == n } }
     /// Run, or Stop while it runs; nil = done as asked
     func libraryRun(_ n: String, by: Caller = .macro) -> String? {
@@ -39,7 +66,7 @@ extension Engine {
         return nil
     }
 
-    static let DELETE_SAYS = "It leaves the Library and its key is free. It stays in the recorded list under MACRO, where Save to Library brings it back; its file goes to ~/.mantra_macro/trash."
+    static let DELETE_SAYS = "It leaves the Library and its key is free. Deleted, beside the search, brings it back; its file goes to ~/.mantra_macro/trash."
     func libraryDelete(_ n: String) -> String? {
         guard Macros.exists(n) else { return "no macro called " + n }
         if capturing == "learn:" + n { KeyRemap.shared.cancelLearn(); capturing = nil }
@@ -60,8 +87,19 @@ enum LibraryApi {
             return ["ok": true, "name": n, "key": t?.key ?? "", "mods": t?.mods ?? [], "key_on": t?.on ?? false,
                     "label": t.map { keyLabel(Binding(mods: $0.mods, key: $0.key)) } ?? "", "running": e.isRunning(n), "waiting": e.capturing == "learn:" + n]
         }
-        if (method, path) == ("GET", "/ui/library") { return (["ok": true, "note": e.note, "rows": Macros.list().map(row)], 200) }
+        if method == "GET", path == "/ui/library" || path.hasPrefix("/ui/library?") {          // v72: ?sort=&order= answers in that order, his stays
+            let q = URLComponents(string: path)?.queryItems ?? [], by = q.first { $0.name == "sort" }?.value, order = q.first { $0.name == "order" }?.value
+            guard by.map(Settings.SORTS.contains) ?? true, order.map(["asc", "desc"].contains) ?? true else { return no("sort=name|created|hotkey, order=asc|desc") }
+            let rows = e.libraryRows(by: by, asc: order.map { $0 == "asc" })
+            return (["ok": true, "note": e.note, "sort": by ?? e.settings.librarySort, "order": order ?? (e.settings.libraryAsc ? "asc" : "desc"), "deleted": e.deletedRows.map(\.name),
+                     "rows": rows.map { i in row(i.name).merging(["created": Engine.createdFormat.string(from: i.created), "created_at": i.created.timeIntervalSince1970]) { $1 } }], 200)
+        }
         guard method == "POST" else { return (["error": "no such route"], 404) }
+        if path == "/ui/library/sort" {
+            guard let by = j["by"] as? String, Settings.SORTS.contains(by) else { return no("send {\"by\": \"name\"}, created or hotkey") }
+            e.librarySortClick(by)
+            return (["ok": true, "sort": e.settings.librarySort, "order": e.settings.libraryAsc ? "asc" : "desc"], 200)
+        }
         guard Macros.exists(n) else { return no("no macro called " + n, 404) }
         switch path {
         case "/ui/library/open":

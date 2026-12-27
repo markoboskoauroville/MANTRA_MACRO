@@ -3,6 +3,8 @@
 // One file a row, ~/.mantra_macro/history/<id>.json, written the moment a recording stops: no index that could break, a crash loses
 // nothing. A row holds its own text. While `macro` names a saved macro the row follows that macro's text (as a quick key does,
 // QuickKeys.swift); once that macro is deleted the row keeps its last text. Only delete / deleteAll take a row away, with its raw events.
+// v72: one store with the LIBRARY: a recording is a macro there at once and the row holds what the file cannot: the length, the raw events, and
+// the last text of a macro that was deleted (`deleted`), so it can come back.
 import Foundation
 
 final class History {
@@ -11,6 +13,7 @@ final class History {
         var text: String
         var macro: String?                     // the saved macro this recording became
         var raw: String?                       // its events, a file name in recordings/
+        var deleted: Bool?                     // v72: he deleted the macro: it does not come back by itself
         var lines: Int { text.components(separatedBy: "\n").filter { let s = $0.trimmingCharacters(in: .whitespaces); return !s.isEmpty && !s.hasPrefix(";") }.count }
     }
     private(set) var rows: [Row] = []          // newest first
@@ -58,7 +61,7 @@ final class History {
         for r in rows where r.macro == old { change(r.id) { if $0.name == old { $0.name = new }; $0.macro = new } }
     }
     /// after refresh(): the macro goes, its row stays with the last text
-    func macroDeleted(_ n: String) { for r in rows where r.macro == n { change(r.id) { $0.macro = nil } } }
+    func macroDeleted(_ n: String) { for r in rows where r.macro == n { change(r.id) { $0.macro = nil; $0.deleted = true } } }
 
     /// the row and its raw events; false = still on the disk
     @discardableResult func delete(_ id: String) -> Bool {
@@ -86,9 +89,34 @@ extension Engine {
             _ = history.add(name: String(file.dropLast(5)), recorded: f.date(from: r.recorded) ?? made ?? Date(), seconds: r.events.last?.t ?? 0,
                             text: Script.fromEvents(r.events, keyNames: KeyMap.names, header: ["recorded " + r.recorded]), macro: nil, raw: file)
         }
-        if settings.current == nil, let r = history[settings.historyRow], r.macro == nil { text = r.text }
-        else { settings.historyRow = nil }
+        intoLibrary()
+        if settings.current == nil, let r = history[settings.historyRow] {
+            if let m = r.macro { settings.current = m; settings.historyRow = nil } else { text = r.text }
+        } else { settings.historyRow = nil }
     }
+    /// v72: every recording that is no macro yet becomes one, each once: a macro that says it was recorded in that very second IS that recording
+    /// and is only joined to its row. A deleted one stays deleted. How many files were made.
+    @discardableResult func intoLibrary() -> Int {
+        let open = history.rows.filter { $0.macro == nil && $0.deleted != true }
+        guard !open.isEmpty else { return 0 }
+        let owned = Set(history.rows.compactMap(\.macro))
+        var saved: [String: String] = [:], made = 0
+        for n in Macros.list() where !owned.contains(n) { let r = Macros.info(n).recorded; if !r.isEmpty, saved[r] == nil { saved[r] = n } }
+        for r in open.reversed() {
+            // before v72 a deleted macro left a row like this one: made by the deletion (no events), or its text is in the trash folder
+            if r.raw == nil || readText(TRASH_DIR + "/" + r.name + ".ahk") == r.text { history.change(r.id) { $0.deleted = true }; continue }
+            var n = saved.removeValue(forKey: Macros.stampFormat.string(from: r.recorded)) ?? ""
+            if n.isEmpty {
+                n = Macros.clean(r.name); n = n.isEmpty ? untitled() : Macros.free(n)
+                guard Macros.write(n, r.text) == nil else { continue }
+                Macros.setCreated(n, r.recorded); made += 1
+            }
+            history.change(r.id) { $0.macro = n; $0.name = n; $0.text = Macros.read(n).text ?? $0.text }
+        }
+        return made
+    }
+    /// the macros that can come back, the last deleted recording first
+    var deletedRows: [History.Row] { history.rows.filter { r in r.macro.map { !Macros.exists($0) } ?? true } }
     /// the text of the unsaved recording in the player changed in the window: its row has it at once, nothing to save
     func historyEdited(_ id: String, _ t: String) {
         guard history.change(id, { $0.text = t }) else { return say("cannot write the History", ORANGEC, 4) }
@@ -96,7 +124,7 @@ extension Engine {
     }
     /// the row became the saved macro n
     func historySaved(_ id: String, as n: String) {
-        history.change(id) { $0.macro = n; $0.name = n; $0.text = Macros.read(n).text ?? $0.text }
+        history.change(id) { $0.macro = n; $0.name = n; $0.deleted = nil; $0.text = Macros.read(n).text ?? $0.text }
         if settings.historyRow == id { settings.historyRow = nil; settings.save() }
         changed()
     }
@@ -129,8 +157,9 @@ extension Engine {
         if let m = r.macro, Macros.exists(m) { return "it is saved already: " + m }
         let n = Macros.clean(s ?? r.name)
         guard !n.isEmpty else { return "no name" }
-        guard !Macros.exists(n) else { return "there is already a macro called " + n + ": rename the row first" }
+        guard !Macros.exists(n) else { return "there is already a macro called " + n + ": rename that one first" }
         if let e = Macros.write(n, r.text) { return e }
+        Macros.setCreated(n, r.recorded)
         Slots.autoPlace(&settings.slots, n)
         if current == nil && settings.historyRow == id { current = n; settings.current = n; text = r.text }
         settings.save(); historySaved(id, as: n)
@@ -139,9 +168,10 @@ extension Engine {
     func historyDelete(_ ids: [String]) -> String? {
         var left = 0
         for id in ids {
+            let isLast = history[id]?.raw.map { fm.contentsEqual(atPath: REC_DIR + "/" + $0, andPath: LAST_JSON) } ?? false
             guard history.delete(id) else { left += 1; continue }
             // the last recording is this row: its copies go with it
-            if settings.historyRow == id {
+            if settings.historyRow == id || isLast {
                 settings.historyRow = nil; settings.save()
                 for f in [LAST_AHK, LAST_JSON] { try? fm.removeItem(atPath: f) }
                 if current == nil { text = nil }

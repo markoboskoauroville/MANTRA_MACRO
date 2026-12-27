@@ -215,6 +215,8 @@ final class Engine: ObservableObject {
             try? d.write(to: URL(fileURLWithPath: LAST_JSON))
             rawKept = (try? d.write(to: URL(fileURLWithPath: REC_DIR + "/" + raw + ".json"), options: .atomic)) != nil
         }
+        // v72: it is a macro of the Library at once, under its name or the next free Untitled Macro; nothing recorded, nothing made
+        let named = pending, name = named ?? (events.isEmpty ? nil : untitled())
         let title = (pending ?? "last recording") + ", recorded " + recorded
         let t = Script.fromEvents(events, keyNames: KeyMap.names,
                                   header: [title, "Edit freely: Click x, y  ·  Send \"text\"  ·  Sleep ms  ·  ClickImage \"button.png\""],
@@ -225,20 +227,20 @@ final class Engine: ObservableObject {
                                   minWaitMs: settings.minWaitMs)
         _ = writeText(LAST_AHK, t)
         text = t; quickOpen = nil
-        // v63: in the History at once, saved as a macro or not
-        let row = events.isEmpty ? nil : history.add(name: pending ?? untitled(), recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
-                                                     macro: pending, raw: rawKept ? raw + ".json" : nil)
-        settings.historyRow = pending == nil ? row : nil
-        if let p = pending {
-            Macros.write(p, t)
-            current = p; pending = nil
-            let slot = Slots.autoPlace(&settings.slots, p)
-            say(slot.map { "saved \(p)  in slot \($0)" } ?? "saved " + p, GREENC, 2)
-            view.store(p) { [weak self] v in if v != nil { self?.changed() } }
+        let refused = name.flatMap { Macros.write($0, t) }
+        // v63: its row: the date, the length, the raw events; a macro that could not be written comes in from the row at the next start
+        let row = events.isEmpty ? nil : history.add(name: name ?? "", recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
+                                                     macro: refused == nil ? name : nil, raw: rawKept ? raw + ".json" : nil)
+        pending = nil
+        settings.historyRow = refused == nil ? nil : row
+        if let n = name, refused == nil {
+            current = n
+            let slot = named == nil ? nil : Slots.autoPlace(&settings.slots, n)          // a slot is for a macro he named
+            say(slot.map { "saved \(n)  in slot \($0)" } ?? "in the Library: " + n, GREENC, 2)
+            view.store(n) { [weak self] v in if v != nil { self?.changed() } }
         } else {
             current = nil
-            if row == nil && !events.isEmpty { say("the recording could not be written into the History", ORANGEC, 5) }
-            else { say("\(events.count) events recorded" + (row == nil ? "" : ", kept in History"), GREYC, 1.4) }
+            say(refused.map { $0 + (row == nil ? "" : ": it stays in the player") } ?? "nothing recorded", refused == nil ? GREYC : ORANGEC, refused == nil ? 1.4 : 5)
         }
         settings.current = current; settings.save()
         changed()
@@ -319,9 +321,9 @@ final class Engine: ObservableObject {
     @discardableResult func trash(_ n: String) -> String? {          // nil = gone
         quick.refresh()                                          // v59: a quick key keeps its copy of a macro that goes
         history.refresh()                                        // v63: the History too
-        // v68: a macro no recording made gets a row too, so every deleted macro can come back (Save to Library)
+        // v68: a macro no recording made gets a row too, so every deleted macro can come back (the Library's Deleted menu)
         if !history.rows.contains(where: { $0.macro == n }), let t = Macros.read(n).text,
-           history.add(name: n, recorded: Date(), seconds: 0, text: t, macro: n, raw: nil) == nil { say("cannot write the History, not deleted", ORANGEC, 4); return "cannot write the History, not deleted" }
+           history.add(name: n, recorded: Macros.info(n).created, seconds: 0, text: t, macro: n, raw: nil) == nil { say("cannot write the History, not deleted", ORANGEC, 4); return "cannot write the History, not deleted" }
         if let e = Macros.trash(n) { say(e, GREYC, 2); return e }
         quick.willDelete(n)
         history.macroDeleted(n)
@@ -331,7 +333,7 @@ final class Engine: ObservableObject {
         settings.visualTriggers[n] = nil
         settings.autorun.remove(n)
         if settings.triggers.removeValue(forKey: n) != nil { bindKeys() }                                       // v43: no key left for a macro that is gone
-        settings.save(); say(n + " deleted: it stays in the recorded list, its file in ~/.mantra_macro/trash", GREYC, 3); changed()
+        settings.save(); say(n + " deleted: Deleted in the Library brings it back", GREYC, 3); changed()
         return nil
     }
     func slotsChanged() { settings.save(); changed() }

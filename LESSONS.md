@@ -460,3 +460,8 @@ the card and the menu. And a test of something the app refreshes twice a second 
 The speed had been in Settings since the Lua, stood at 4x on his Mac, and nothing in the window said so. What changes how every macro plays stands beside
 Play, orange when it is not 1x. And the prompt of a SwiftUI TextField is drawn in AppKit's own gray whatever colour it is given: a value that must be
 orange is a Text over the empty field. A slower playback also needs a longer watchdog.
+
+## v72: two lists of the same thing (27.12.2026, ML1)
+An atomic write makes a new file under the old name, so the birth time must be read before it and put back after it, else every edit is "created today".
+And before two stores become one, find what is in both: the names said nothing (a recording saved as CZ), the "recorded <second>" line in the text did.
+A deleted thing needs a mark of its own, or a move that runs at every start brings it back.
