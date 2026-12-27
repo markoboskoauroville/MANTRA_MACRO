@@ -567,8 +567,10 @@ final class Engine: ObservableObject {
             tint("green")
             let speed = runner.speed
             Thread.detachNewThread {
+                // v75: the place is checked around every input line of a macro started in the app (Where.swift); it starts while the screen goes dark
+                let place = WhereCheck.wanted(t, usesInput: usesInput, source: source) ? WhereCheck.begin(t, name) : nil
                 if usesInput { Spotlight.shared.waitReady() }       // v51: dark first, 2 s for Marko to notice, then the first step
-                let r = Script.run(prog, host: runner, speed: speed)
+                let r = place.map { Engine.runChecked($0, prog, runner, speed) } ?? Script.run(prog, host: runner, speed: speed)
                 DispatchQueue.main.async {
                     guard let job = self.runJobs.removeValue(forKey: id) else { return }
                     let stopped = runner.stopped
@@ -606,6 +608,19 @@ final class Engine: ObservableObject {
                 }
             }
             return id
+        }
+    }
+
+    /// v75: a run with the place check; the words of its stop take the place of the engine's
+    private static func runChecked(_ c: WhereCheck.Start, _ prog: Program, _ host: MacHost, _ speed: Double) -> (ok: Bool, message: String?, line: Int?) {
+        switch c {
+        case .plain: return Script.run(prog, host: host, speed: speed)
+        case .refused(let why): return (false, why, nil)
+        case .go(let w):
+            guard case .success(let checked) = Script.parse(w.text) else { _ = w.end(); return (false, "the place check wrote a text that cannot run: nothing was done", nil) }
+            let r = Script.run(checked, host: host, speed: speed)
+            let stop = w.end()
+            return (r.ok, r.ok ? nil : stop ?? w.original(r.message, r.line), w.original(r.line))
         }
     }
 
@@ -1003,7 +1018,7 @@ final class Engine: ObservableObject {
             }
         case "run":
             guard let k else { return done(false, "no such quick key", nil) }
-            quickRun(k.id, by: .claude, source: "inbox", done: done)
+            quickRun(k.id, by: .claude, source: "quick key", done: done)      // v75: not "inbox": nobody checked its place yet
         case "alone":       // v60: quick alone [on|off]; v69: quick alone numpad|row
             if a.count > 1 {
                 switch a[1] {

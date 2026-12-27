@@ -62,10 +62,12 @@
 // (History.swift, intoLibrary); the LIBRARY is a table, a click on a header sorts it; deleted macros come back from its Deleted menu.
 // v73 (27.12.2026): accessibility on the app's own windows runs on the main thread (AXOwn.swift): moving them with `macro ax-window` ended the app.
 // v74 (27.12.2026): the guard's marker file ~/.mantra_macro/lock_held is written before the key filter starts, and removed when it cannot start.
+// v75 (28.12.2026): a macro started inside the app (Play, quick keys, KEYPAD, hotkeys, Library) stops before its next action when another app,
+// window or page came in front, or the target moved: the check of `macro run|do` (MACRO_SKILLS/tools/where.py), called by the app (Where.swift).
 import AppKit
 import SwiftUI
 
-let VERSION = 74
+let VERSION = 75
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

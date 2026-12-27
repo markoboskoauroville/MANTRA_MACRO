@@ -482,3 +482,10 @@ came, and no quick key starts under the lock. The app was right. The test held `
 that one for the length of every test that posts keys; `python3 tests/test_hands.py` lets a rival ask for it during a real test, and the rival waits.
 Second: a test that compares all his files blamed the app for a macro another program rewrote in those 5 seconds. What others write is not compared.
 And: save the whole output of every live run. "1 check failed" without its line cannot be explained afterwards, and was passed on as "a line was lost".
+
+**28.12.2026 (v75): a tool that works in a terminal can hang when the app starts it.** `wincap` runs an osascript to System Events; under the app that needs an
+Automation permission of its own, so it waited for a dialog nobody saw. Anything the app starts is tried FROM the app, and has a time limit that says its name.
+**A lost second hotkey press is a swallowed key-up.** The lock engages between down and up; macOS then takes the next press for a repeat. An extra up before
+the press made 3 of 3 work, without it 0 of 4.
+**TextEdit in a live test:** documents may be tabs of one window; typed letters can open its autocorrect panel, which stops it from answering (type digits);
+coming in front without a window it opens an empty Untitled. Prove the front title and the frame, do not wait a guessed second.

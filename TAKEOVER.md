@@ -3,6 +3,15 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v75 (28.12.2026): a macro started inside the app is checked too.** Play, quick keys, KEYPAD, hotkeys, Library, recorded rows, triggers: all go through
+`Engine.launchScript`, and there `WhereCheck` (app/Where.swift) starts `MACRO_SKILLS/tools/where.py attend "<name>"`, the same code as `macro run|do`. It gets
+the text, gives it back with a question round every input line, answers them until the pipe ends, and says the stop (run_log.jsonl `error`, `lastError`).
+Not checked here: source inbox, api, ax-api (`macro run|do` was checked before it came; POST /run is the caller's own). No where.py on the Mac: plays as
+before; where.py broken or silent for 15 s: not started, and it says so. No start picture in these runs: `wincap` asks System Events, which from the app
+waits for a permission dialog. Cost: about 0.3 to 0.5 s per input line; the start hides in the 2 s of dark. Test: `python3 tests/test_where_inside.py`
+(installed app, lease macro-recorder, he is away, 60 s). Open, found here: an app-started run does not ask for the lease `keyboard`; the input lock swallows
+the key-up of the hotkey that started a run, so the next press of that hotkey does nothing (v74 has it too).
+
 **v74 (27.12.2026): the guard's marker stands before the first key is swallowed.** `InputLock.marked` writes ~/.mantra_macro/lock_held, then starts the
 tap, and removes the file when the tap cannot start. Until v73 the file came after the bars and the dark: 2 to 9 ms in which a key was swallowed and
 no marker stood. An app that types looks at the marker right before its key; /status waits for the main thread, so after the marker it says on.
