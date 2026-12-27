@@ -130,6 +130,10 @@ def alone():
     check('keypad_alone' in ui, 'the door gives keypad_alone')
     if 'keypad_alone' not in ui: return
     if call('/status').get('state') == 'on': sys.exit('FAIL  the input lock is held: not now')
+    # a password prompt hides every key from the taps, and the keys of this test would land in its field (27.12.2026)
+    import ctypes
+    if ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon').IsSecureEventInputEnabled():
+        sys.exit('STOPPED  Secure Input is on (a password field is open): not now')
     was, tail = ui['keypad_alone'], Tail()
     PAD7, PAD5, ROW7 = 89, 87, 26
     with Bench() as t:
