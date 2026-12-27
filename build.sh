@@ -59,5 +59,5 @@ if [ "$PUBLISH" = 1 ]; then
   tools/make_dmg.sh
   tools/deploy_site.sh
 else
-  echo "not published (--no-publish)"
+  echo "not published (--no-publish). RELEASE with tools/release.sh (page + GitHub Latest), never gh release by hand"
 fi

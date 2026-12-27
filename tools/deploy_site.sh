@@ -33,3 +33,5 @@ PY
 npx --yes wrangler@3 pages project create mantramacrorecorder --production-branch main >/dev/null 2>&1 || true
 npx --yes wrangler@3 pages deploy $P --project-name mantramacrorecorder --branch main --commit-dirty=true 2>&1 | grep -v -i "token\|account" | tail -3
 echo "published v$V ($MB MB): https://mantramacrorecorder.pages.dev/$FIXED"
+# the deploy is done when the LIVE page and the downloaded app say this version, not when wrangler says so
+tools/check_live.sh "$V"
