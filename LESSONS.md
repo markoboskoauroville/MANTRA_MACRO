@@ -433,3 +433,8 @@ pastes (so 1 s of unbroken idle is wanted after a take), and a wait that was giv
 `setFrameUsingName` / `setFrameAutosaveName` carry a place saved on the second screen over to the MAIN one while the window is not shown (saved
 2721,138 on the MacBook, came back 805,470 on the BenQ). Read the saved numbers yourself and `setFrame` them, after the autosave name is set
 (`Screens.keep`). And a move while the autosave name is on is written down at once: take the name off before a test's placement.
+
+## v66: a name box that saves when it is left (27.12.2026, MU1)
+A SwiftUI button does not take the focus out of a TextField on the Mac: a name typed and then Play or a tab pressed was never "left". Every button that
+acts on the open macro calls `leaveName()` first. And a macro set by code while the box has the focus needs `syncName(force: true)`, else the old name,
+still in the box, is committed onto the new macro a moment later.

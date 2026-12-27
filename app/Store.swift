@@ -268,6 +268,15 @@ enum Macros {
         let c = Calendar.current.dateComponents([.day, .month, .hour, .minute], from: d)
         return String(format: "%d.%d. %02d.%02d", c.day!, c.month!, c.hour!, c.minute!)
     }
+    /// v66 (Marko, 27.12.2026: "If there is no name, you call it Untitled Macro 1 or whatever its number until I type it"): the
+    /// next free number; `taken` = names in use beside the stored macros
+    static func untitled(_ taken: [String]) -> String {
+        let used = Set((list() + taken).map { $0.lowercased() })
+        var n = 1
+        while used.contains("untitled macro \(n)") { n += 1 }
+        return "Untitled Macro \(n)"
+    }
+    static func isUntitled(_ n: String) -> Bool { n.range(of: #"^Untitled Macro \d+$"#, options: .regularExpression) != nil }
     // safe as a file name: no slashes, colons or control characters, no leading dot
     static func clean(_ s: String) -> String {
         var t = String(s.unicodeScalars.map { "/\\:".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) })

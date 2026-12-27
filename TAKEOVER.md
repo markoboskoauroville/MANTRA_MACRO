@@ -1,5 +1,14 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v66 (27.12.2026): two tabs as in a browser, MACRO | LIBRARY.** MACRO = the name box, Play, Record, Stop, New macro and the key of a stored macro
+(`transportBar`), the commands (`toolbar`), the text, and under it every recording (`recordedList`, the History of v63 with all its buttons; the arrow folds
+it). LIBRARY = the stored macros with a search field; a click opens one in MACRO. **A name = in the Library**: Return, or leaving the box, runs `commitName`: a
+stored macro is renamed (an unsaved change of its text stays unsaved), a recording or a written text is stored, an empty new macro keeps the name in
+`Engine.pending` for the recording that comes. No name = `Untitled Macro N`, the next free number (`Macros.untitled`), shown gray in the empty box
+(`nameHint`). An emptied box or a taken name changes nothing. File > Open, File > Save and the wide name field are gone (the folder: View > Macros folder).
+Routes: POST /ui/name, /ui/new, /ui/library-open, /ui/tab {macro | library}; GET /ui: name, name_box; `row` holds both rows. Tests:
+`TESTS=LibraryTests sh tests/run_editor_tests.sh` (off screen), `python3 tests/test_library.py` (the installed app, 8 s).
+
 **v65 (27.12.2026): where the window opens.** `app/Screens.swift` (the shared module of SKELETON, Coordinator and Mantra Browser, with one
 fault fixed here, see LESSONS) through `AppDelegate.place(test:)`, before every show of a closed window. No saved place: the middle of the built-in
 display; else where he left it, on any screen (default `NSWindow Frame MacroRecorderWindow`). A test's opening (door `/ui/open`, launch argument
@@ -14,7 +23,7 @@ Routes: GET /ui/quick, POST /ui/quick-edit {key}, POST /ui/save. On = `Color.on`
 the one switch. The menu-bar icon: orange = a macro runs or KEYPAD ALONE is on, gray = nothing on or paused, red = recording. The command row at its
 widest (recording, 16 signs) has 15 px left. Test: `python3 tests/test_quick_editor.py` (the installed app, no real key, 10 s).
 
-**v63 (27.12.2026): HISTORY.** Tabs MACRO | HISTORY in the name row. `app/History.swift`: one file a row, `~/.mantra_macro/history/<id>.json`,
+**v63 (27.12.2026): HISTORY** (since v66 a list in the tab MACRO). `app/History.swift`: one file a row, `~/.mantra_macro/history/<id>.json`,
 written in `Engine.stopRecording`; no index. `settings.historyRow` = the row of the unsaved recording in the player: the window writes every
 change into it (`shownRow` in RecorderView says whose text stands in the editor; any other text is "unsaved" as before). `macro` in a row =
 the saved macro it became: the row follows that file, a deleted macro leaves the last text. At start every file of `recordings/` without a row

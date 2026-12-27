@@ -239,7 +239,7 @@ struct AdvancedView: View {
                 lamp("STOP", false, .sand, keyLabel(s.keys["stop"])) { e.stopAll() }
             }
             HStack(spacing: 8) {
-                TextField(Macros.croName(), text: $newName).textFieldStyle(.roundedBorder)
+                TextField(e.untitled(), text: $newName).textFieldStyle(.roundedBorder)
                 Button("Record new") { e.newMacroNamed(newName); newName = "" }
                 Button("Write new") { if let n = e.newScript(newName) { newName = ""; edit(n) } }
             }

@@ -223,6 +223,24 @@ private enum ActionEditorKind: Equatable {
     }
 }
 
+/// v66: a tab as Chrome draws it: round at the top, its feet running out into the bar under it
+struct BrowserTab: Shape {
+    func path(in r: CGRect) -> Path {
+        let k: CGFloat = 8
+        return Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.maxY))
+            p.addQuadCurve(to: CGPoint(x: r.minX + k, y: r.maxY - k), control: CGPoint(x: r.minX + k, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX + k, y: r.minY + k))
+            p.addQuadCurve(to: CGPoint(x: r.minX + 2 * k, y: r.minY), control: CGPoint(x: r.minX + k, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - 2 * k, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX - k, y: r.minY + k), control: CGPoint(x: r.maxX - k, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - k, y: r.maxY - k))
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY), control: CGPoint(x: r.maxX - k, y: r.maxY))
+            p.closeSubpath()
+        }
+    }
+}
+
 struct MainView: View {
     @ObservedObject var e = Engine.shared
     @ObservedObject private var bridge = UIBridge.shared
@@ -238,10 +256,11 @@ struct MainView: View {
     @State private var search = ""
     @State private var replace = ""
     @State private var showReplace = false
-    @State private var macroName = ""
-    @State private var showMacroBrowser = false
-    @State private var showMacroPicker = false
-    @State private var showHistory = false               // v63: the tab HISTORY
+    @State private var macroName = ""                    // v66: what stands in the name box; empty = the macro has no name yet
+    @State private var nameHint = "Untitled Macro 1"     // v66: the name it has now: the gray word of the empty box
+    @State private var showLibrary = false               // v66: the tab LIBRARY; else MACRO
+    @State private var librarySearch = ""
+    @AppStorage("recordedListOpen") private var recordedOpen = true
     @State private var shownRow: String?                 // v63: the History row whose text stands in the editor (an unsaved recording)
     @State private var renamingRow: String?
     @State private var rowName = ""
@@ -282,7 +301,7 @@ struct MainView: View {
     @State private var actionText = ""
 
     private var selectedName: String {
-        e.current ?? Macros.list().first ?? "New Macro"
+        e.current ?? nameHint
     }
 
     private var duration: String {
@@ -299,10 +318,13 @@ struct MainView: View {
             Color.ground.ignoresSafeArea()
             VStack(spacing: 0) {
                 titleBar
-                macroNameBar
-                if let n = e.current, !showMacroBrowser, !showHistory { activeBar(n) }
-                toolbar
-                table
+                tabStrip
+                if showLibrary { library } else {
+                    transportBar
+                    toolbar
+                    actionTable
+                    if !actionEditorOpen { recordedList }          // the dialog needs the room
+                }
                 statusBar
             }
         }
@@ -315,7 +337,11 @@ struct MainView: View {
             code.changed = {
                 // v63: an unsaved recording has nothing to save: its History row takes every change
                 if !previewing, let k = e.quickOpen, e.quickEdited(k, code.text) {}          // v64: a quick key's own copy: the key has it at once
-                else if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else { dirty = true }
+                else if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else {
+                    dirty = true
+                    // v66: an empty new macro that has its name already is in the Library from its first letter
+                    if !previewing, e.pending != nil, !e.recording, !code.text.trimmedWS.isEmpty { DispatchQueue.main.async { if e.pending != nil, !e.recording { saveNamedMacro() } } }
+                }
                 if !applying && actionEditorOpen { closeEditor() }          // he types in the text: a dialog over an older line goes
             }
             code.caretMoved = {
@@ -332,14 +358,23 @@ struct MainView: View {
         .onChange(of: e.tick) { _ in if !dirty && !actionEditorOpen { reload() } }
         .onChange(of: e.current) { _ in
             if actionEditorOpen { applyEdit() }          // v43: what is typed in the editor is not lost when another macro comes into the player
+            if dirty, code.text.trimmedWS.isEmpty, e.text != nil { dirty = false }          // an empty new macro has nothing to keep
+            if !dirty { reload() } else { syncName() }
+        }
+        .onChange(of: e.recording) { on in
+            if on { leaveName(); showLibrary = false; syncName(); return }
+            // New macro, then Record: the recording comes into the empty text
+            if dirty, code.text.trimmedWS.isEmpty, e.text != nil { dirty = false }
             if !dirty { reload() }
+            if macroFieldFocused { commitName() }          // a name he was still typing while it recorded
+            syncName()
         }
-        .onChange(of: e.recording) { on in          // File > New macro, then Record: the recording comes into the empty text
-            if !on, dirty, code.text.trimmedWS.isEmpty, e.current == nil, e.text != nil { let n = macroName; dirty = false; reload(); macroName = n }
-        }
-        .onChange(of: showHistory) { bridge.tab = $0 ? "history" : "macro" }
+        .onChange(of: macroFieldFocused) { if !$0 { commitName() } }
+        .onChange(of: showLibrary) { bridge.tab = $0 ? "library" : "macro" }
+        .onChange(of: macroName) { bridge.nameBox = $0 }
+        .onChange(of: nameHint) { bridge.name = $0 }
         .onChange(of: shownMacro) { bridge.shown = $0 }          // v60: the door tells the same
-        .onChange(of: dirty || actionEditorOpen) { bridge.unsaved = $0 }
+        .onChange(of: hasUnsaved || actionEditorOpen) { bridge.unsaved = $0 }
         .onChange(of: dirty) { d in bridge.dirty = d }
         .onChange(of: actionEditorOpen) { o in bridge.dialogOpen = o }
         .onChange(of: search) { q in code.find(q, next: false) }
@@ -347,6 +382,8 @@ struct MainView: View {
         .frame(minWidth: 760, minHeight: 480)
     }
 
+    /// v66: an empty new macro has nothing to save
+    private var hasUnsaved: Bool { dirty && !(e.current == nil && code.text.trimmedWS.isEmpty) }
     /// v60: the stored macro the window shows
     private var shownMacro: String? { previewing ? macroName : e.current }
 
@@ -355,9 +392,7 @@ struct MainView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
             Text("MACRO RECORDER (MANTRA)").font(.system(size: 12, weight: .bold, design: .monospaced))
             Menu("File") {
-                Button("New macro…") { newMacro() }
-                Button("Open…") { NSWorkspace.shared.open(URL(fileURLWithPath: MAC_DIR)) }
-                Button("Save") { save() }
+                Button("New macro") { newMacro() }
                 Divider()
                 Button("Quit") { quit() }
             }
@@ -378,7 +413,7 @@ struct MainView: View {
                 Button("Define hotkey…") { e.captureKey("play") }
             }
             Menu("View") {
-                Button("Browse macros") { showMacroBrowser = true; macroFieldFocused = true }
+                Button("Library") { leaveName(); showLibrary = true }
                 Button("Macros folder") { mkdirs(MAC_DIR); NSWorkspace.shared.open(URL(fileURLWithPath: MAC_DIR)) }
                 Button("The language") { docs() }
             }
@@ -412,43 +447,84 @@ struct MainView: View {
         .background(Color.card)
     }
 
-    private var macroNameBar: some View {
-        HStack(spacing: 8) {
-            tabButton("MACRO", !showHistory) { showHistory = false }
-            tabButton("HISTORY", showHistory) { showHistory = true }
-            HStack(spacing: 0) {
-                TextField("Name or search a macro", text: $macroName)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .focused($macroFieldFocused)
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .onSubmit { submitMacroName() }
-                    .onChange(of: macroName) { _ in
-                        if macroFieldFocused { showMacroBrowser = true; showHistory = false }
-                    }
-                if !macroName.isEmpty {
-                    Button(action: { macroName = ""; showMacroBrowser = true; macroFieldFocused = true }) {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.off)
-                    }.buttonStyle(.plain).padding(.trailing, 5)
-                }
-                Button(action: { showMacroPicker = true; showMacroBrowser = true; showHistory = false; macroFieldFocused = false }) {
-                    Image(systemName: "chevron.down").frame(width: 32, height: 30).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showMacroPicker, arrowEdge: .bottom) {
-                    macroPicker
-                }
-            }
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
-            .frame(minWidth: 360, maxWidth: .infinity)
-            Button(action: saveNamedMacro) {
-                Label("Save macro", systemImage: "square.and.arrow.down")
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .keyboardShortcut("s", modifiers: .command)
+    // MARK: v66, two tabs as in a browser (Marko, 27.12.2026: "lets make it as tabs inside Chrome browser. I have 2 tabs")
+
+    private var tabStrip: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            tabButton("MACRO", "record.circle", !showLibrary) { showLibrary = false }
+            tabButton("LIBRARY", "books.vertical", showLibrary) { leaveName(); showLibrary = true }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.card.opacity(0.9))
+        .padding(.leading, 4).padding(.top, 6).frame(height: 40, alignment: .bottom)
+        .background(Color.ground)
+    }
+    private func tabButton(_ title: String, _ icon: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .bold, design: .monospaced))
+            }
+            .foregroundColor(on ? .on : .idle).frame(width: 168, height: 34)
+            .background(BrowserTab().fill(on ? Color.card : .clear)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("tab-" + title.lowercased()).accessibilityValue(on ? "on" : "off")
+    }
+
+    // MARK: v66, the name box, Play, Record, Stop, New macro, and the key of the open macro
+
+    private var transportBar: some View {
+        let n = e.current, t = n.flatMap { e.settings.triggers[$0] }
+        let warn = (t?.on ?? false) ? FnRow.conflicts(t!.mods, t!.key) : []
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField(nameHint, text: $macroName)
+                    .textFieldStyle(.plain).font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .focused($macroFieldFocused).disabled(previewing)
+                    .onSubmit { leaveName() }.onExitCommand { macroName = Macros.isUntitled(nameHint) ? "" : nameHint; macroFieldFocused = false }
+                    .padding(.horizontal, 10).frame(width: 236, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+                    .help("the name of this macro; a name puts it into the Library")
+                    .accessibilityIdentifier("macro-name").inRow("name")
+                transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { leaveName(); playShown() }.inRow("play")
+                transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec, width: 126) { leaveName(); e.toggleRecording() }.inRow("record")
+                transportButton("Stop", "stop.fill", .sand) { e.stopAll() }.inRow("stop")
+                transportButton("New macro", "plus", .sand) { newMacro() }.accessibilityIdentifier("new-macro").inRow("new")
+                Spacer(minLength: 8)
+                if let n { keyControls(n) }
+            }
+            if !warn.isEmpty {
+                Text("⚠ " + warn.joined(separator: " · ")).font(.system(size: 10)).foregroundColor(.amber)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
+        .background(Color.card)
+    }
+
+    /// the name of what is open: its file, the name waiting for a recording, the key's copy, the recording's row; else the next free Untitled
+    private func openName() -> String {
+        if e.recording { return e.pending ?? e.untitled() }
+        return e.current ?? e.pending ?? e.quickOpen.flatMap { e.quick.slots[$0]?.name } ?? e.history[shownRow]?.name ?? e.untitled()
+    }
+    private func syncName(force: Bool = false) {
+        guard !previewing, force || !macroFieldFocused else { return }
+        nameHint = openName()
+        macroName = Macros.isUntitled(nameHint) ? "" : nameHint
+    }
+    /// the box is left: what he typed becomes the name
+    private func leaveName() { commitName(); macroFieldFocused = false }
+    /// a name = in the Library: a stored macro is renamed, a recording or a written text is stored under it, an empty new macro keeps
+    /// it for the recording that comes. An empty box or a name that is taken changes nothing.
+    private func commitName() {
+        guard !previewing else { return }
+        let n = Macros.clean(macroName)
+        guard !n.isEmpty, n != nameHint else { return syncName(force: true) }
+        if Macros.exists(n) { tell("there is already a macro called " + n) }
+        else if e.recording { e.pending = n }
+        else if let was = e.current { e.rename(was, n) }          // an unsaved change of the text stays unsaved
+        else if code.text.trimmedWS.isEmpty { e.pending = n }
+        else { macroName = n; saveNamedMacro() }
+        syncName(force: true)
     }
 
     // MARK: v45, the macro in the player: its KEY and AUTO-RUN (Marko, 30.11.2026: "I'm missing actually one switch for macro.
@@ -463,80 +539,36 @@ struct MainView: View {
         let parts = k.split(separator: "+").map(String.init)
         return keyLabel(Binding(mods: Array(parts.dropLast()), key: parts.last ?? k))
     }
-    private func activeBar(_ n: String) -> some View {
+    private func keyControls(_ n: String) -> some View {
         let cur = keyOf(n)
         var choices = [""] + (1...12).map { "f\($0)" } + FnRow.KEYS.map { $0.name }
         if !cur.isEmpty && !choices.contains(cur) { choices.append(cur) }
         let sel = SwiftUI.Binding<String>(get: { cur }, set: { v in e.setFKey(n, v) })
-        let auto = e.isAutoRun(n)
-        let learning = e.capturing == "learn:" + n
-        let t = e.settings.triggers[n]
-        let warn = (t?.on ?? false) ? FnRow.conflicts(t!.mods, t!.key) : []
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
-                Text("KEY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
-                Picker("", selection: sel) {
-                    ForEach(choices, id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
-                }.labelsHidden().pickerStyle(.menu).frame(width: 230).accessibilityIdentifier("macro-key")
-                Button(learning ? "Press it now…" : "Press a key…") { e.learnKey(n) }
-                    .help("the next key you press becomes this macro's key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd")
-                    .accessibilityIdentifier("learn-key")
-                Button(action: { e.setAutoRun(n, !auto) }) {
-                    HStack(spacing: 6) { capsule(auto); Text("AUTO-RUN").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(auto ? .on : .idle) }
-                        .fixedSize().contentShape(Rectangle())
-                }
-                    .buttonStyle(.plain).accessibilityLabel("AUTO-RUN").accessibilityValue(auto ? "on" : "off")
-                    .help("on: active whenever Macro Recorder runs (its key works from the start; a macro without a key runs once at start). Off: its key does nothing")
-                    .accessibilityIdentifier("autorun")
-                Text(e.autoRunLine(n)).font(.system(size: 11, weight: auto ? .semibold : .regular))
-                    .foregroundColor(auto ? .on : .idle).lineLimit(1).truncationMode(.tail)
-                    .help(e.autoRunLine(n)).accessibilityIdentifier("autorun-tag")
-                Spacer(minLength: 0)
+        let auto = e.isAutoRun(n), learning = e.capturing == "learn:" + n, line = e.autoRunLine(n)
+        return HStack(spacing: 8) {
+            if line != "AUTO-RUN off" {          // what the switch and the key say already is not said twice
+                Text(line.replacingOccurrences(of: "AUTO-RUN · ", with: "")).font(.system(size: 11)).foregroundColor(auto ? .on : .idle)
+                    .lineLimit(1).truncationMode(.tail).help(line).accessibilityIdentifier("autorun-tag")
             }
-            if !warn.isEmpty {
-                Text("⚠ " + warn.joined(separator: " · ")).font(.system(size: 10)).foregroundColor(.amber)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text("KEY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off).fixedSize()
+            Picker("", selection: sel) {
+                ForEach(choices, id: \.self) { (k: String) in Text(keyChoiceLabel(k)).tag(k) }
+            }.labelsHidden().pickerStyle(.menu).frame(width: 180).accessibilityIdentifier("macro-key").inRow("key")
+            Button(learning ? "Press it now…" : "Press a key…") { e.learnKey(n) }.fixedSize()
+                .help("the next key you press becomes this macro's key: an F key, a top-row key with Fn, or a chord with ctrl, alt or cmd")
+                .accessibilityIdentifier("learn-key").inRow("learn")
+            Button(action: { e.setAutoRun(n, !auto) }) {
+                HStack(spacing: 6) { capsule(auto); Text("AUTO-RUN").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(auto ? .on : .idle) }
+                    .fixedSize().contentShape(Rectangle())
             }
+            .buttonStyle(.plain).accessibilityLabel("AUTO-RUN").accessibilityValue(auto ? "on" : "off")
+            .help("on: active whenever Macro Recorder runs (its key works from the start; a macro without a key runs once at start). Off: its key does nothing")
+            .accessibilityIdentifier("autorun").inRow("autorun")
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color.card.opacity(0.9))
-    }
-
-    private var macroPicker: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("STORED MACROS").font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.off).padding(10)
-            Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Macros.list(), id: \.self) { name in
-                        Button(action: { chooseMacro(name); showMacroPicker = false }) {
-                            HStack {
-                                Text(name).lineLimit(1).truncationMode(.tail)
-                                Spacer()
-                                if e.current == name { Image(systemName: "checkmark").foregroundColor(.on) }
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                    if Macros.list().isEmpty {
-                        Text("No saved macros yet.").foregroundColor(.off).padding(12)
-                    }
-                }
-            }
-        }
-        .frame(width: 360, height: 320)
-        .foregroundColor(.sand)
-        .background(Color.ground)
     }
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { playShown() }.inRow("play")
-            transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec) { e.toggleRecording() }.inRow("record")
-            transportButton("Stop", "stop.fill", .sand) { e.stopAll() }.inRow("stop")
             categoryMenu("Mouse", "cursorarrow.motionlines") {
                 Button("Click") { beginNewAction("MouseClick \"Left\", 100, 100", blank: true) }
                 Button("Double click") { beginNewAction("MouseClick \"Left\", 100, 100, 2", blank: true) }
@@ -582,8 +614,8 @@ struct MainView: View {
             HStack(spacing: 2) { quickMenu.inRow("quick"); quickEditor.inRow("quick-edit") }
             keypadSwitch
         }
-        .padding(.horizontal, 12).frame(height: 62)
-        .background(Color.card.opacity(0.7))
+        .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
+        .background(Color.card)
     }
 
     // MARK: v61, LOCK (Marko, 27.12.2026: "Instead of edit button, make a lock. When I press lock, I cannot change anything in text")
@@ -647,9 +679,8 @@ struct MainView: View {
     private func openSlot(_ id: String) {
         guard let s = e.quick.slots[id], confirmLeave("Opening " + s.name + " replaces it.") else { return }
         if let why = e.quickEdit(id) { return tell(why) }
-        macroFieldFocused = false; showMacroBrowser = false; showHistory = false; dirty = false; previewing = false
-        reload()
-        if e.quickOpen != nil { macroName = s.name }
+        macroFieldFocused = false; showLibrary = false; dirty = false; previewing = false
+        reload(); syncName(force: true)
         if code.locked { setLock() }
         code.setCaret(line: 1); code.view.window?.makeFirstResponder(code.view)
     }
@@ -677,12 +708,10 @@ struct MainView: View {
 
     private func quickAssign(_ k: QuickKeys.Key) {
         if e.recording { _ = e.stopRecording(); if e.current == nil { code.load(e.text ?? "") } }
+        leaveName()
         if !previewing && (dirty || e.current == nil) {          // what the window shows is what is stored: saved first
             guard !rows.isEmpty else { e.say("record or open a macro first", ORANGEC, 3); return }
-            if e.current == nil && (macroName.trimmingCharacters(in: .whitespaces).isEmpty || Macros.exists(Macros.clean(macroName))) {
-                let base = Macros.croName()
-                macroName = ([base] + (2...99).map { base + " (\($0))" }).first { !Macros.exists($0) } ?? base
-            }
+            if e.current == nil && Macros.exists(nameToSave) { macroName = e.untitled() }
             saveNamedMacro()
             guard !dirty, e.current != nil else { return }
         }
@@ -701,34 +730,31 @@ struct MainView: View {
         if case .refused(let why) = r { e.say(why, ORANGEC, 4) }
     }
 
-    @ViewBuilder
-    private var table: some View {
-        if showHistory {
-            historyTable
-        } else if showMacroBrowser {
-            macroBrowser
-        } else {
-            actionTable
-        }
-    }
+    // MARK: v66, the LIBRARY: the macros he saved; a click opens one in MACRO
 
-    private var macroBrowser: some View {
-        let all = Macros.list()
-        let q = macroName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let list = q.isEmpty ? all : all.filter { $0.lowercased().contains(q) }
+    private var libraryList: [String] {
+        let q = librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return q.isEmpty ? Macros.list() : Macros.list().filter { $0.lowercased().contains(q) }
+    }
+    private var library: some View {
+        let list = libraryList
         return VStack(spacing: 0) {
-            HStack {
-                Text("MACROS").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
-                Spacer()
-                Button("Back to actions") { showMacroBrowser = false; macroFieldFocused = false }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundColor(.off)
+                TextField("Search the Library", text: $librarySearch).textFieldStyle(.plain)
+                    .font(.system(size: 13, weight: .medium, design: .monospaced)).accessibilityIdentifier("library-search")
+                if !librarySearch.isEmpty {
+                    Button(action: { librarySearch = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.off) }.buttonStyle(.plain)
+                }
             }
-            .padding(.horizontal, 10).frame(height: 30).background(Color.slate.opacity(0.7))
+            .padding(.horizontal, 10).frame(height: 32).background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+            .padding(12).background(Color.card)
             List(list, id: \.self) { name in
                 let info = Macros.info(name)
                 Button(action: { chooseMacro(name) }) {
                     HStack(spacing: 10) {
                         Image(systemName: e.current == name ? "circle.fill" : "doc.text")
-                            .foregroundColor(e.current == name ? .on : .off)
+                            .foregroundColor(e.current == name ? .on : .off).frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).font(.system(size: 13, weight: .medium, design: .monospaced))
                             Text(info.bad ? "cannot read" : (info.kind + " · "
@@ -751,36 +777,35 @@ struct MainView: View {
             .listStyle(.plain).scrollContentBackground(.hidden)
             .overlay {
                 if list.isEmpty {
-                    Text(q.isEmpty ? "No saved macros yet." : "No macros match “\(macroName)”.")
+                    Text(librarySearch.isEmpty ? "No saved macros yet. Give a macro a name and it comes here." : "No macros match “\(librarySearch)”.")
                         .foregroundColor(.off)
                 }
             }
         }
     }
 
-    // MARK: v63, HISTORY (Marko, 27.12.2026: "Make a History tab, and then I can see history of recorded macros")
-
-    private func tabButton(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .idle)
-                .padding(.horizontal, 10).frame(minHeight: 30).background(RoundedRectangle(cornerRadius: 5).fill(on ? Color.slate : .clear)).contentShape(Rectangle())
-        }.buttonStyle(.plain).fixedSize().accessibilityIdentifier("tab-" + title.lowercased()).accessibilityValue(on ? "on" : "off")
-    }
+    // MARK: v63, HISTORY; v66: under the open macro (Marko: "One is Macro, and this is something I recorded at this moment or before")
 
     private static let rowDate: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d.M.yyyy HH:mm:ss"; return f }()
 
-    private var historyTable: some View {
+    private var recordedList: some View {
         let rows = e.history.rows
         return VStack(spacing: 0) {
             HStack {
-                Text("RECORDED MACROS, NEWEST FIRST").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
+                Button(action: { recordedOpen.toggle() }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: recordedOpen ? "chevron.down" : "chevron.right").frame(width: 18)
+                        Text("RECORDED, NEWEST FIRST (\(rows.count))")
+                    }.font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off).fixedSize().contentShape(Rectangle())
+                }.buttonStyle(.plain).help("show or hide the recordings").accessibilityIdentifier("recorded-toggle")
                 Spacer()
-                Button("Delete all…") { askDelete(rows.map(\.id), "all \(rows.count) recordings") }.disabled(rows.isEmpty).accessibilityIdentifier("history-delete-all")
+                if recordedOpen { Button("Delete all…") { askDelete(rows.map(\.id), "all \(rows.count) recordings") }.disabled(rows.isEmpty).accessibilityIdentifier("history-delete-all") }
             }
             .padding(.horizontal, 10).frame(height: 30).background(Color.slate.opacity(0.7))
-            List(rows) { r in historyRow(r).listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)) }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+            if recordedOpen { List(rows) { r in historyRow(r).listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)) }
+                .listStyle(.plain).scrollContentBackground(.hidden).frame(minHeight: 60, maxHeight: 180)
                 .overlay { if rows.isEmpty { Text("Nothing recorded yet. Every recording comes here by itself.").foregroundColor(.off) } }
+            }
         }
     }
 
@@ -789,7 +814,7 @@ struct MainView: View {
         let long: String = r.seconds < 60 ? String(format: "%.1f s", r.seconds) : "\(Int(r.seconds) / 60) min \(Int(r.seconds) % 60) s"
         var facts: String = Self.rowDate.string(from: r.recorded) + " · " + long
         facts += " · \(r.lines) line" + (r.lines == 1 ? "" : "s")
-        if let m = r.macro { facts += " · saved as " + m }
+        if let m = r.macro { facts += " · in the Library as " + m }
         return HStack(spacing: 8) {
             Image(systemName: shown ? "circle.fill" : "clock.arrow.circlepath").foregroundColor(shown ? .on : .off).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
@@ -814,7 +839,7 @@ struct MainView: View {
             Button(renamingRow == r.id ? "OK" : "Rename") {
                 if renamingRow == r.id { endRename(r.id) } else { rowName = r.name; renamingRow = r.id; rowNameFocused = true }
             }.accessibilityIdentifier("history-rename")
-            Button("Save as macro") { tell(e.historySave(r.id)) }.disabled(r.macro != nil).accessibilityIdentifier("history-save")
+            Button("Save to Library") { tell(e.historySave(r.id)) }.disabled(r.macro != nil).accessibilityIdentifier("history-save")
             Button("Delete…") { askDelete([r.id], r.name) }.accessibilityIdentifier("history-delete")
         }
     }
@@ -823,14 +848,14 @@ struct MainView: View {
     private func openRow(_ r: History.Row) {
         guard confirmLeave("Opening " + r.name + " replaces it.") else { return }
         if let why = e.historyOpen(r.id) { return tell(why) }
-        dirty = false; previewing = false; macroFieldFocused = false; showHistory = false
-        reload()
+        dirty = false; previewing = false; macroFieldFocused = false; showLibrary = false
+        reload(); syncName(force: true)
     }
     private func askDelete(_ ids: [String], _ what: String) {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "Delete " + what + " from the History?"
-        a.informativeText = "Gone from the disk for good. Macros you saved stay in the list of macros."
+        a.messageText = "Delete " + what + " from the recorded macros?"
+        a.informativeText = "Gone from the disk for good. Macros you saved stay in the Library."
         a.addButton(withTitle: "Delete"); a.addButton(withTitle: "Cancel")
         if a.runModal() == .alertFirstButtonReturn { tell(e.historyDelete(ids)) }
     }
@@ -843,13 +868,13 @@ struct MainView: View {
             if actionEditorOpen {
                 actionEditor
             }
-            if showReplace || !search.isEmpty || dirty {
+            if showReplace || !search.isEmpty || hasUnsaved {
                 HStack {
                     TextField("Find", text: $search).frame(width: 180).onSubmit { code.find(search, next: true) }
                     TextField("Replace", text: $replace).frame(width: 180)
                     Button("Replace all") { replaceAll() }
                     Spacer()
-                    if dirty { Button("Save changes") { save() } }
+                    if dirty { Button("Save changes") { leaveName(); saveNamedMacro() }.keyboardShortcut("s", modifiers: .command) }
                 }
                 .padding(8).background(Color.card)
             }
@@ -871,26 +896,22 @@ struct MainView: View {
     private var statusBar: some View {
         HStack {
             let actionCount = rows.filter { $0.action.caseInsensitiveCompare("Comment") != .orderedSame }.count
-            if showHistory {
-                Text("\(e.history.rows.count) in History")
-            } else if showMacroBrowser {
-                Text("\(Macros.list().filter { macroName.isEmpty || $0.lowercased().contains(macroName.lowercased()) }.count) saved macros")
+            if showLibrary {
+                Text("\(libraryList.count) saved macros")
             } else {
                 Text("\(actionCount) action\(actionCount == 1 ? "" : "s")")
             }
-            if shownRow != nil && !showMacroBrowser && !showHistory { Text("· kept in History") }
-            if let k = e.quickOpen, e.current == nil, !showMacroBrowser, !showHistory { Text("· the copy on quick key " + k + ", kept there") }
-            if dirty && !showMacroBrowser { Text("· unsaved").foregroundColor(.amber) }
+            if shownRow != nil && !showLibrary { Text("· kept by itself, a name puts it into the Library") }
+            if let k = e.quickOpen, e.current == nil, !showLibrary { Text("· the copy on quick key " + k + ", kept there") }
+            if hasUnsaved && !showLibrary { Text("· unsaved").foregroundColor(.amber) }
             if e.recording { Text("· recording \(e.pending ?? "")").foregroundColor(.rec) }
             if e.playing { Text("· playing \(e.playName)").foregroundColor(.on) }
-            if !showMacroBrowser, let why = code.problems[code.caretLine] {
+            if !showLibrary, let why = code.problems[code.caretLine] {
                 Text("! line \(code.caretLine): \(why)" + (code.locked ? "" : "  ·  Tab corrects it")).foregroundColor(.amber).lineLimit(1)
             }
             Spacer()
-            if showHistory {
-                Text("Every recording stays here until you delete it")
-            } else if showMacroBrowser {
-                Text("Type above to filter · pick a macro to load").font(.system(size: 11))
+            if showLibrary {
+                Text("A click opens a macro in MACRO")
             } else {
                 TextField("Search the text", text: $search).frame(width: 210).onSubmit { code.find(search, next: true) }
                 Text(duration).font(.system(size: 11, design: .monospaced))
@@ -1122,10 +1143,10 @@ struct MainView: View {
         }
     }
 
-    private func transportButton(_ title: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+    private func transportButton(_ title: String, _ icon: String, _ color: Color, width: CGFloat = 66, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
-                .foregroundColor(color).fixedSize().padding(.horizontal, 6).frame(minWidth: 66, minHeight: 32)
+                .foregroundColor(color).fixedSize().padding(.horizontal, 6).frame(minWidth: width, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
         }.buttonStyle(.plain)
     }
@@ -1359,7 +1380,7 @@ struct MainView: View {
         applyEdit()
         InputCapture.shared.cancel()
         let row = rows.first(where: { $0.id == given.id }) ?? given
-        showMacroBrowser = false
+        showLibrary = false
         editingAction = row.id
         insertAfter = nil
         actionEditorOpen = true
@@ -1379,7 +1400,7 @@ struct MainView: View {
         guard !code.locked else { code.refused?(); return }
         applyEdit()
         let after = code.caretLine - 1
-        showMacroBrowser = false
+        showLibrary = false
         InputCapture.shared.cancel()
         editingAction = nil
         insertAfter = after
@@ -1452,19 +1473,19 @@ struct MainView: View {
         shownRow = e.current == nil && e.text != nil ? e.settings.historyRow : nil
         code.load(text)                              // the same text again changes nothing: the caret and undo stay
         if !macroFieldFocused {
-            macroName = e.current ?? e.pending ?? e.quickOpen.flatMap { e.quick.slots[$0]?.name } ?? ""
-            showMacroBrowser = false
+            syncName()
         }
         dirty = false
     }
 
     /// unsaved changes to the script: ask before they are replaced (another macro, a new macro)
     private func confirmLeave(_ what: String) -> Bool {
+        leaveName()
         applyEdit()
-        guard dirty, !previewing else { return true }
+        guard hasUnsaved, !previewing else { return true }
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "Save the changes to " + (macroName.isEmpty ? "this macro" : macroName) + "?"
+        a.messageText = "Save the changes to " + nameToSave + "?"
         a.informativeText = "You changed the script and did not save it. " + what
         a.addButton(withTitle: "Save")
         a.addButton(withTitle: "Don't save")
@@ -1484,25 +1505,10 @@ struct MainView: View {
     private func chooseMacro(_ name: String) {
         guard confirmLeave("Opening " + name + " replaces it.") else { return }
         guard e.loadMacro(name, quiet: true) else { return }
-        macroName = name
-        macroFieldFocused = false
-        showMacroBrowser = false
-        showMacroPicker = false
+        showLibrary = false
         dirty = false
         previewing = false
-        reload()
-    }
-
-    private func submitMacroName() {
-        let name = Macros.clean(macroName)
-        if Macros.exists(name) {
-            chooseMacro(name)
-        } else {
-            macroName = name
-            macroFieldFocused = false
-            showMacroBrowser = false
-            saveNamedMacro()
-        }
+        reload(); syncName(force: true)
     }
 
     private func replaceAll() {
@@ -1512,9 +1518,8 @@ struct MainView: View {
         code.writeAll(code.text.replacingOccurrences(of: search, with: replace))
     }
 
-    private func save() {
-        saveNamedMacro()
-    }
+    /// the name in the box, or the one the macro has while the box is empty
+    private var nameToSave: String { let n = Macros.clean(macroName); return n.isEmpty ? nameHint : n }
 
     private func saveNamedMacro() {
         applyEdit()                                  // what is typed in the editor is part of what is saved
@@ -1522,12 +1527,7 @@ struct MainView: View {
             _ = e.stopRecording()
             if !dirty, let text = e.text { code.load(text) }
         }
-        let name = Macros.clean(macroName)
-        guard !name.isEmpty else {
-            e.say("name the macro before saving", ORANGEC, 3)
-            macroFieldFocused = true
-            return
-        }
+        let name = nameToSave
         if let current = e.current, current != name {
             if Macros.exists(name) {
                 e.say("a macro called \(name) already exists", ORANGEC, 3)
@@ -1551,11 +1551,11 @@ struct MainView: View {
             _ = Slots.autoPlace(&e.settings.slots, name)
             e.settings.save()
             if let r = shownRow { e.historySaved(r, as: name); shownRow = nil }          // v63: the row follows the macro from now on
-            macroName = name
+            e.pending = nil
             macroFieldFocused = false
-            showMacroBrowser = false
             dirty = false
             previewing = false
+            syncName(force: true)
             if let warning = result.warn { e.say(warning, ORANGEC, 4) } else { e.say("saved " + name, GREENC, 1.6) }
         }
         e.changed()
@@ -1568,13 +1568,12 @@ struct MainView: View {
         e.current = nil; e.quickOpen = nil
         e.text = nil
         e.settings.current = nil
-        e.settings.historyRow = nil; shownRow = nil; showHistory = false
+        e.pending = nil; e.settings.historyRow = nil; shownRow = nil; showLibrary = false
         e.settings.save()
         code.load("")
         previewing = false
         dirty = true
-        macroName = Macros.croName()
-        showMacroBrowser = false
+        syncName(force: true)
         macroFieldFocused = true
         e.changed()
     }
@@ -1607,12 +1606,11 @@ struct MainView: View {
             let name = c["macro"] as? String ?? ""
             guard let text = Macros.read(name).text else { return }
             closeEditor()
-            shownRow = nil; showHistory = false
+            shownRow = nil; showLibrary = false
             code.load(text)
             code.setCaret(line: 1)
             macroName = name
             dirty = false
-            showMacroBrowser = false
             previewing = true
             previewAt = Date()
         case "reset":
@@ -1653,9 +1651,12 @@ struct MainView: View {
                 }
             }
         case "play": playShown()
-        case "save": saveNamedMacro()
+        case "save": leaveName(); saveNamedMacro()
+        case "name": macroName = c["name"] as? String ?? ""; commitName()          // v66: typed into the name box, and the box left
+        case "new": newMacro()
+        case "library-open": chooseMacro(c["macro"] as? String ?? "")
         case "quick-edit": openSlot(c["key"] as? String ?? "")
-        case "tab": showHistory = c["tab"] as? String == "history"
+        case "tab": leaveName(); showLibrary = c["tab"] as? String == "library"
         case "undo": code.view.undoManager?.undo()
         case "double-click":
             code.setCaret(line: c["line"] as? Int ?? 1)

@@ -67,7 +67,7 @@ try:
     ok(next(iter(now)) == row and mine["seconds"] > 2 and mine["lines"] >= 3 and mine["macro"] == "", f"first in the list, {mine.get('seconds', 0):.1f} s, {mine.get('lines')} lines, no macro")
     text = call("/history/text", {"id": row})["text"]; ok(text.count("F19") >= 1, "its text has the recorded keys")
     call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.8)
-    call("/ui/tab", {"tab": "history"}); ok(call("/ui")["tab"] == "history", "the tab HISTORY")
+    call("/ui/tab", {"tab": "library"}); ok(call("/ui")["tab"] == "library", "the tab LIBRARY")
     call("/ui/tab", {"tab": "macro"}); call("/history/open", {"id": row}); time.sleep(0.4)
     ok(call("/ui/text")["text"] == text, "Open: its text stands in the editor")
     locked = call("/ui/text")["locked"]; call("/ui/lock", {"on": False})

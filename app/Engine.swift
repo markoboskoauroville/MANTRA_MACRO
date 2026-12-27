@@ -158,9 +158,13 @@ final class Engine: ObservableObject {
         events.append(ev)
     }
 
+    /// v66: the name of a macro that has none yet
+    func untitled() -> String { Macros.untitled(history.rows.map(\.name)) }
+
     func startRecording() {
         if playing { stopPlaying() }
         guard tap == nil else { return }
+        if let p = pending, Macros.exists(p) { pending = nil }          // v66: the name was given a while ago and is taken by now: never over it
         var mask: CGEventMask = 0
         for t in Engine.KINDS.keys { mask |= 1 << t.rawValue }
         let cb: CGEventTapCallBack = { _, type, e, ref in
@@ -222,7 +226,7 @@ final class Engine: ObservableObject {
         _ = writeText(LAST_AHK, t)
         text = t; quickOpen = nil
         // v63: in the History at once, saved as a macro or not
-        let row = events.isEmpty ? nil : history.add(name: pending ?? raw, recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
+        let row = events.isEmpty ? nil : history.add(name: pending ?? untitled(), recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
                                                      macro: pending, raw: rawKept ? raw + ".json" : nil)
         settings.historyRow = pending == nil ? row : nil
         if let p = pending {
@@ -247,6 +251,7 @@ final class Engine: ObservableObject {
     func loadMacro(_ n: String, quiet: Bool = false) -> Bool {
         let r = Macros.read(n)
         guard let t = r.text else { if !quiet { say(r.why, GREYC, 2) }; return false }
+        if !recording { pending = nil }                          // v66: the name of an empty new macro goes with it
         text = t; current = n; settings.current = n; settings.save()
         if !quiet { say("in the player: " + n) }
         changed(); return true
@@ -255,7 +260,7 @@ final class Engine: ObservableObject {
     func newMacroNamed(_ s: String) {
         if recording { stopRecording() }
         if playing { stopPlaying() }
-        var n = Macros.clean(s); if n.isEmpty { n = Macros.croName() }
+        var n = Macros.clean(s); if n.isEmpty { n = untitled() }
         if Macros.exists(n) { return say("there is already a macro called " + n, GREYC, 2) }
         pending = n; startRecording()
     }
@@ -267,14 +272,14 @@ final class Engine: ObservableObject {
         let a = NSAlert()
         a.messageText = "New macro"
         a.informativeText = "Name it, then press \(keyLabel(settings.keys["record"])) when you are done recording."
-        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); f.stringValue = Macros.croName()
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); f.stringValue = untitled()
         a.accessoryView = f; a.addButton(withTitle: "Record"); a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = f
         if a.runModal() == .alertFirstButtonReturn { newMacroNamed(f.stringValue) }
     }
     // a new, empty script to write in the editor; it takes the first free slot
     func newScript(_ s: String) -> String? {
-        var n = Macros.clean(s); if n.isEmpty { n = Macros.croName() }
+        var n = Macros.clean(s); if n.isEmpty { n = untitled() }
         if Macros.exists(n) { say("there is already a macro called " + n, GREYC, 2); return nil }
         Macros.write(n, "; \(n)\n; Click x, y  ·  Send \"text\"  ·  Sleep ms  ·  ClickImage \"button.png\"\n\n")
         Slots.autoPlace(&settings.slots, n); settings.save(); changed()
@@ -918,7 +923,7 @@ final class Engine: ObservableObject {
         if recording { stopRecording() }
         if p.live { return loadMacro(p.name, quiet: true) ? nil : "cannot read " + p.name }
         settings.historyRow = nil; settings.current = nil; settings.save()
-        current = nil; text = p.text; quickOpen = id
+        pending = nil; current = nil; text = p.text; quickOpen = id
         changed(); return nil
     }
     /// v64: the copy in the player changed in the window: the key has it at once. false = the key holds something else by now

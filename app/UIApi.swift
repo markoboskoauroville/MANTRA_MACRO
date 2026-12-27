@@ -17,10 +17,12 @@
 //                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //                                      POST /ui/load {macro}: a stored macro into the player
-//   POST /ui/tab {tab}                 v63: macro or history; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
+//   POST /ui/tab {tab}                 v66: macro or library; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
 //   GET /ui/quick                      v64: the 16 keypad keys: key, name, empty, live (false = the key's own copy, its macro is deleted)
 //   POST /ui/quick-edit {key}          v64: a pick in the Quick Assign Editor: that key's macro in the editor, unlocked
-//   POST /ui/save                      v64: Save macro
+//   POST /ui/save                      v64: Save changes
+//   POST /ui/name {name}               v66: typed into the name box and the box left; /ui/new: New macro; /ui/library-open {macro}: a click
+//                                      in the Library; GET /ui: name, name_box
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -33,7 +35,8 @@ final class UIBridge: ObservableObject {
     var unsaved = false                      // v60: changes in the window that are in no file
     weak var code: CodeText?                     // v61: the text editor of the window
     var dialogOpen = false, dirty = false
-    var tab = "macro"                             // v63: macro or history
+    var tab = "macro"                             // v66: macro or library
+    var name = "", nameBox = ""                   // v66: the name of the open macro; what stands in the box (empty while it has none)
     var row: [String: CGRect] = [:]              // v61: where each control of the command row stands (points in the window, y down)
     var command: [String: Any] = [:]
     func send(_ c: [String: Any]) { command = c; seq += 1 }
@@ -47,6 +50,7 @@ extension View {
     func inRow(_ name: String) -> some View {
         background(GeometryReader { g in
             Color.clear.onAppear { UIBridge.shared.row[name] = g.frame(in: .global) }.onChange(of: g.frame(in: .global)) { UIBridge.shared.row[name] = $0 }
+                .onDisappear { UIBridge.shared.row[name] = nil }
         })
     }
 }
@@ -98,7 +102,12 @@ enum UIApi {
             return (["ok": true], 200)
         case ("POST", "/ui/preview"), ("POST", "/ui/dialog"), ("POST", "/ui/select"), ("POST", "/ui/edit"),
              ("POST", "/ui/key"), ("POST", "/ui/undo"), ("POST", "/ui/play"), ("POST", "/ui/double-click"), ("POST", "/ui/lock"), ("POST", "/ui/sleep"),
-             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"), ("POST", "/ui/tab"), ("POST", "/ui/save"):
+             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"), ("POST", "/ui/tab"), ("POST", "/ui/save"), ("POST", "/ui/name"):
+            ask(String(path.dropFirst("/ui/".count)))
+            return (["ok": true, "window_number": w.windowNumber], 200)
+        case ("POST", "/ui/new"), ("POST", "/ui/library-open"):          // v66: a question over unsaved changes would stop the caller
+            if UIBridge.shared.unsaved || Engine.shared.recording { return (["ok": false, "error": "unsaved changes or a recording"], 409) }
+            if path == "/ui/library-open", !Macros.exists(j["macro"] as? String ?? "") { return (["ok": false, "error": "no such macro"], 404) }
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
         case ("GET", "/ui/quick"): return (["ok": true, "slots": Engine.shared.quickSlots()], 200)
@@ -138,7 +147,7 @@ enum UIApi {
                      "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
-                     "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "recording": e.recording,
+                     "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)
         default:
             return (["error": "no such route"], 404)

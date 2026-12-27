@@ -67,7 +67,7 @@ import SwiftUI
         record(2, name: "named"); let n = h.rows.first { $0.macro == "named" }
         ok(n != nil && e.settings.historyRow == nil, "a recording started with a name is a row too")
 
-        e.changed(); spin(0.3); ui(["op": "tab", "tab": "history"]); spin(0.4); ok(UIBridge.shared.tab == "history", "the tab")
+        e.changed(); spin(0.3); ui(["op": "tab", "tab": "macro"]); spin(0.4); ok(UIBridge.shared.tab == "macro", "the rows stand in the tab MACRO")
         if let p = ProcessInfo.processInfo.environment["SHOT"], let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
             v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p))
         }
