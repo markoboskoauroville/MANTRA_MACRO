@@ -45,14 +45,17 @@
 // v64 (27.12.2026, Marko: "add a Quick Assign Editor so I can quickly switch to that macro under that number and do manual editing"):
 // the pencil beside Quick assign lists the 16 keys; a pick opens that key's macro in the editor, unlocked. And his colours for every
 // switch and state: "When some things are off, they are gray. When they are on, they are orange." (Color.on, Color.idle, ONC, IDLEC)
+// v65 (27.12.2026, Marko: "When I open the window and put it on BenQ so I work, you are taking my window"): the window opens on the MacBook's
+// own display the very first time and where he left it afterwards, on any screen (Screens.swift, `place`); a test's opening is always
+// on the MacBook's own display and never becomes his place.
 import AppKit
 import SwiftUI
 
-let VERSION = 64
+let VERSION = 65
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     let e = Engine.shared
     var lastPerm: String?
@@ -209,7 +212,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ n: Notification) { e.stop() }
 
-    func show() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    // v65: before every show of a closed window. His: the saved place, or the built-in display when there is none. A test's (the door
+    // /ui/open, the launch argument --test): the built-in display, and nothing is saved, so his own place stays as it is.
+    static let PLACE = "MacroRecorderWindow"
+    func place(test: Bool = false) {
+        if window.isVisible || window.isMiniaturized { return }
+        Screens.open(window, name: test || CommandLine.arguments.contains("--test") ? "" : Self.PLACE)
+    }
+    // a window a test opened and he then drags or resizes by hand is his from there on
+    func windowWillMove(_ n: Notification) { becomesHis() }
+    func windowWillStartLiveResize(_ n: Notification) { becomesHis() }
+    private func becomesHis() {
+        if !window.frameAutosaveName.isEmpty || CommandLine.arguments.contains("--test") { return }
+        let f = window.frame; window.saveFrame(usingName: Self.PLACE); Screens.keep(window, at: f, name: Self.PLACE)
+    }
+
+    func show() { place(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     // the settings key opens the window, and closes it again
     func toggleWindow() { if window.isVisible && window.isKeyWindow { window.orderOut(nil) } else { show() } }
 
@@ -224,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = NSHostingView(rootView: view)
         window.minSize = NSSize(width: ROW_WIDTH, height: 480)
         window.backgroundColor = GROUND
-        window.center()
+        window.delegate = self
         window.level = e.settings.onTop ? .floating : .normal
     }
 

@@ -1,5 +1,12 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v65 (27.12.2026): where the window opens.** `app/Screens.swift` (the shared module of SKELETON, Coordinator and Mantra Browser, with one
+fault fixed here, see LESSONS) through `AppDelegate.place(test:)`, before every show of a closed window. No saved place: the middle of the built-in
+display; else where he left it, on any screen (default `NSWindow Frame MacroRecorderWindow`). A test's opening (door `/ui/open`, launch argument
+`--test`): always the built-in display, nothing saved; `/ui/open {display: "saved"}` = as he opens it. A window on the screen is never moved. GET /ui:
+frame, display, place. Dashboard, Settings, script editor and Help still place themselves on the main display. Tests:
+`python3 tests/test_window_place.py` (the installed app, restarts it, 40 s), `TESTS=ScreensTests sh tests/run_editor_tests.sh`.
+
 **v64 (27.12.2026): QUICK ASSIGN EDITOR and orange/gray.** The pencil joined to Quick assign (`quickEditor` in RecorderView) lists the 16 keys; a pick
 = `openSlot` -> `Engine.quickEdit`: the listed macro (Save as everywhere) or, when that macro was deleted, the key's own copy: `Engine.quickOpen` = that key,
 every change goes into quick.json at once (`QuickKeys.setCopy`, refused when the key holds something else by now); saved as a macro, the key follows it.

@@ -1,7 +1,8 @@
 // UIApi.swift: v43 (28.11.2026). The recorder window's own API on 127.0.0.1:8829, in the style of /dashboard/open: so a test or a
 // screenshot can bring up the window, a stored macro, a dialog, without a click or a key on Marko's screen.
 //   POST /ui/open {focus: false}       the window on the screen without taking the keyboard; answers its window number;
-//                                      v62 {display: "built-in"}: a closed window comes up on the Mac's own display
+//                                      v65: a closed window always comes up on the Mac's own display and that place is not
+//                                      saved; {display: "saved"} = where he left it, as when he opens it himself
 //   POST /ui/preview {macro: "name"}   shows that stored macro in the script view WITHOUT loading it into the player
 //                                      (settings.json is not touched); ends by itself after 5 minutes without a call, or /ui/reset
 //   POST /ui/dialog {kind}             opens the insert dialog: key, click, move, drag, wheel, text, image, waittext, window
@@ -12,6 +13,7 @@
 //   POST /ui/close-dialog              closes the dialog (a capture that waits in it is cancelled)
 //   POST /ui/reset                     the window shows the player's macro again
 //   GET /ui                            v60: version, quick_keys ("7 8"), keypad_alone, update_status, unsaved, shown_macro;
+//                                      v65 frame [x, y, w, h] from the top left, display (built-in or its name), place (his, test)
 //                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //                                      POST /ui/load {macro}: a stored macro into the player
@@ -86,11 +88,7 @@ enum UIApi {
         switch (method, path) {
         case ("POST", "/ui/open"):
             if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-            // v62 {display: "built-in"}: a window that is not on the screen yet comes up in the middle of the Mac's own display
-            if !w.isVisible, j["display"] as? String == "built-in", let s = NSScreen.screens.first(where: {
-                CGDisplayIsBuiltin($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0) != 0 }) {
-                w.setFrameOrigin(NSPoint(x: s.visibleFrame.midX - w.frame.width / 2, y: s.visibleFrame.midY - w.frame.height / 2))
-            }
+            d.place(test: j["display"] as? String != "saved")       // v65: only a closed window; one on the screen is never moved
             if j["focus"] as? Bool ?? true { d.show() } else { w.orderFrontRegardless() }
             return (["ok": true, "window_number": w.windowNumber, "version": VERSION], 200)
         case ("POST", "/ui/close"):
@@ -134,7 +132,10 @@ enum UIApi {
                      "problems": Dictionary(uniqueKeysWithValues: c.problems.map { (String($0.key), $0.value) }), "dialog": UIBridge.shared.dialogOpen, "dirty": UIBridge.shared.dirty], 200)
         case ("GET", "/ui"):
             let e = Engine.shared, shown = UIBridge.shared.shown ?? e.current        // never opened yet: the player's macro
-            return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
+            let f = w.frame, on = w.screen, top = NSScreen.screens.first?.frame.maxY ?? 0
+            return (["ok": true, "frame": [f.minX, top - f.maxY, f.width, f.height].map { Int($0.rounded()) },
+                     "display": on.map { Screens.isBuiltIn($0) ? "built-in" : $0.localizedName } ?? "", "place": w.frameAutosaveName.isEmpty ? "test" : "his",
+                     "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
                      "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "recording": e.recording,

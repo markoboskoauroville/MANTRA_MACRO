@@ -428,3 +428,8 @@ pastes (so 1 s of unbroken idle is wanted after a take), and a wait that was giv
 2. `Click 100 200` and `Send hello` parse: two values side by side join, an unknown name is empty. They are marked from the tree, not the parser.
 3. An open ( swallows the next line, so the parser names the line below: the mark goes to the line that opened it.
 4. `NSTextView.keyDown` types nothing in an app that is not active; `insertText` and `doCommand` do, and still ask `isEditable`.
+
+## v65: a saved window place on the second screen (27.12.2026, MW1)
+`setFrameUsingName` / `setFrameAutosaveName` carry a place saved on the second screen over to the MAIN one while the window is not shown (saved
+2721,138 on the MacBook, came back 805,470 on the BenQ). Read the saved numbers yourself and `setFrame` them, after the autosave name is set
+(`Screens.keep`). And a move while the autosave name is on is written down at once: take the name off before a test's placement.
