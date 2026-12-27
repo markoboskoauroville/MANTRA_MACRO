@@ -259,6 +259,8 @@ struct MainView: View {
     @State private var replace = ""
     @State private var macroName = ""                    // v66: what stands in the name box; empty = the macro has no name yet
     @State private var nameHint = "Untitled Macro 1"     // v66: the name it has now: the gray word of the empty box
+    @State private var speedTyped = ""                   // v71: what he types into the speed box; empty = the box shows the speed itself
+    @FocusState private var speedFocused: Bool
     @State private var showLibrary = false               // v66: the tab LIBRARY; else MACRO
     @State private var librarySearch = ""
     @AppStorage("recordedListOpen") private var recordedOpen = true
@@ -376,6 +378,7 @@ struct MainView: View {
             if macroFieldFocused { commitName() }          // a name he was still typing while it recorded
             syncName()
         }
+        .onChange(of: speedFocused) { if !$0 { commitSpeed() } }
         .onChange(of: macroFieldFocused) { if !$0 { commitName() } }
         .onChange(of: showLibrary) { bridge.tab = $0 ? "library" : "macro" }
         .onChange(of: macroName) { bridge.nameBox = $0 }
@@ -495,6 +498,7 @@ struct MainView: View {
                     .help("the name of this macro; a name puts it into the Library")
                     .accessibilityIdentifier("macro-name").inRow("name")
                 transportButton("Play", e.playing ? "stop.fill" : "play.fill", .on) { leaveName(); playShown() }.inRow("play")
+                speedControl.inRow("speed")
                 transportButton(e.recording ? "Stop recording" : "Record", "record.circle.fill", .rec, width: 126) { settle(); e.toggleRecording() }.inRow("record")
                 transportButton("Stop", "stop.fill", .sand) { e.stopAll() }.inRow("stop")
                 transportButton("New macro", "plus", .sand) { newMacro() }.accessibilityIdentifier("new-macro").inRow("new")
@@ -510,6 +514,40 @@ struct MainView: View {
         .background(Color.card)
     }
 
+    // MARK: v71, the playback speed (Marko, 27.12.2026: "When I play any macro, there should be speed applied"): a click on the number empties the
+    // box for another one, the arrow has the list; gray at 1x, orange when macros play at another speed
+
+    private var speedControl: some View {
+        let v = e.settings.speed, word = Settings.speedWord(v), tint: Color = v == 1 ? .idle : .on
+        return HStack(spacing: 0) {
+            TextField("", text: $speedTyped)
+                .textFieldStyle(.plain).font(.system(size: 12, weight: .semibold, design: .monospaced)).multilineTextAlignment(.center)
+                .focused($speedFocused).onSubmit { commitSpeed(); speedFocused = false }.onExitCommand { speedTyped = ""; speedFocused = false }
+                .frame(width: 46, height: 32)
+                .overlay {          // not the prompt: AppKit draws that in its own gray
+                    if speedTyped.isEmpty && !speedFocused { Text(word).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundColor(tint).lineLimit(1).fixedSize().allowsHitTesting(false) }
+                }
+                .accessibilityIdentifier("speed").accessibilityLabel("Playback speed").accessibilityValue(word)
+            Menu {
+                ForEach(e.settings.speedChoices, id: \.self) { s in
+                    Button((s == v ? "✓ " : "    ") + Settings.speedWord(s)) { speedTyped = ""; speedFocused = false; e.setSpeed(s) }
+                }
+            } label: { Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundColor(tint).frame(width: 22, height: 32).contentShape(Rectangle()) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityIdentifier("speed-list").accessibilityLabel("Playback speeds")
+        }
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color.slate))
+        .help("the playback speed of every macro: 2x halves each Sleep, 0.5x doubles it; pick one, or type any from 0.1 to 20")
+        .onAppear { bridge.speedBox = word }.onChange(of: word) { bridge.speedBox = $0 }
+    }
+    /// the box is left: a speed is taken, an empty box changes nothing, anything else is said
+    private func commitSpeed() {
+        let t = speedTyped.trimmedWS
+        speedTyped = ""
+        guard !t.isEmpty else { return }
+        if let v = Settings.speed(from: t) { e.setSpeed(v) } else { tell("the speed is a number from 0.1 to 20, not " + t) }
+    }
+
     /// the name of what is open: its file, the name waiting for a recording, the key's copy, the recording's row; else the next free Untitled
     private func openName() -> String {
         if e.recording { return e.pending ?? e.untitled() }
@@ -521,7 +559,7 @@ struct MainView: View {
         macroName = Macros.isUntitled(nameHint) ? "" : nameHint
     }
     /// the box is left: what he typed becomes the name
-    private func leaveName() { commitName(); macroFieldFocused = false }
+    private func leaveName() { commitName(); macroFieldFocused = false; commitSpeed(); speedFocused = false }
     /// a name = in the Library: a stored macro is renamed, a recording or a written text is stored under it, an empty new macro keeps
     /// it for the recording that comes. An empty box or a name that is taken changes nothing.
     private func commitName() {
@@ -1742,6 +1780,7 @@ struct MainView: View {
         case "play": playShown()
         case "save": leaveName(); saveNamedMacro()
         case "name": macroName = c["name"] as? String ?? ""; commitName()          // v66: typed into the name box, and the box left
+        case "speed": speedTyped = c["typed"] as? String ?? ""; commitSpeed()          // v71
         case "new": newMacro()
         case "library-open": chooseMacro(c["macro"] as? String ?? "")
         case "quick-edit": openSlot(c["key"] as? String ?? "")

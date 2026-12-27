@@ -27,6 +27,7 @@
 //   POST /ui/name {name}               v66: typed into the name box and the box left; /ui/new: New macro; /ui/library-open {macro}: a click
 //                                      in the Library; GET /ui: name, name_box
 //   GET  /ui/library, POST /ui/library/open|run|hotkey|delete {name}   v68: the buttons of a LIBRARY row (Library.swift)
+//   POST /ui/speed {speed: 2} or {typed: "2x"}   v71: the playback speed; typed = as into the box, and the box left; GET /ui: speed, speed_box
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -44,6 +45,7 @@ final class UIBridge: ObservableObject {
     weak var code: CodeText?                     // v61: the text editor of the window
     var dialogOpen = false, dirty = false
     var tab = "macro"                             // v66: macro or library
+    var speedBox = ""                             // v71: what the speed box shows
     var name = "", nameBox = ""                   // v66: the name of the open macro; what stands in the box (empty while it has none)
     var row: [String: CGRect] = [:]              // v61: where each control of the command row stands (points in the window, y down)
     var command: [String: Any] = [:]
@@ -121,6 +123,10 @@ enum UIApi {
             if path == "/ui/library-open", !Macros.exists(j["macro"] as? String ?? "") { return (["ok": false, "error": "no such macro"], 404) }
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
+        case ("POST", "/ui/speed"):               // v71
+            if let t = j["typed"] as? String { ask("speed"); return (["ok": true, "typed": t], 200) }
+            guard let v = (j["speed"] as? NSNumber)?.doubleValue, Engine.shared.setSpeed(v) else { return (["ok": false, "error": "send {\"speed\": 0.1 to 20}"], 409) }
+            return (["ok": true, "speed": v], 200)
         case ("GET", "/ui/quick"): return (["ok": true, "slots": Engine.shared.quickSlots()], 200)
         case ("POST", "/ui/quick-edit"):          // v64
             let e = Engine.shared, k = QuickKeys.key(j["key"] as? String ?? "")
@@ -165,6 +171,7 @@ enum UIApi {
                      "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved, "save_state": UIBridge.shared.saveState,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
+                     "speed": e.settings.speed, "speed_box": UIBridge.shared.speedBox,
                      "keypad_alone": e.settings.keypadAlone, "keypad_keys": e.settings.keypadKeys, "menu_icon": AppDelegate.ICON, "menu_colour": d.iconColour == .systemRed ? "red" : d.iconColour == ONC ? "#e9853b" : "#a5998a",
                      "menu_icon_width": Double(d.statusItem?.button?.image?.size.width ?? 0), "menu_title": d.statusItem?.button?.title ?? "", "menu_status": d.wordsItem?.title ?? "", "tab": UIBridge.shared.tab, "name": UIBridge.shared.name, "name_box": UIBridge.shared.nameBox, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)

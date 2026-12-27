@@ -457,7 +457,7 @@ struct AdvancedView: View {
             HStack(spacing: 4) {
                 Text("Speed").font(.system(size: 12)).frame(width: 64, alignment: .leading)
                 ForEach(Settings.SPEEDS, id: \.self) { v in
-                    Word(text: (v == 0.5 ? "½" : "\(Int(v))") + "×", color: s.speed == v ? .on : .off) { s.speed = v; s.save(); e.changed() }
+                    Word(text: Settings.speedWord(v), color: s.speed == v ? .on : .off) { s.speed = v; s.save(); e.changed() }
                 }
             }
             HStack(spacing: 4) {

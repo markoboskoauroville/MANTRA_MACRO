@@ -132,13 +132,24 @@ final class Settings {
     var keypadKeys: String { keypadRow ? "row" : "numpad" }
     var pausedHK = Set<String>()       // v49: macros paused in the Dashboard; remembered across restarts ("pausedKeys" in settings.json)
 
-    static let SPEEDS = [0.5, 1, 2, 4, 8]
+    // v71: the speeds of the list beside Play; any other from 0.1 to 20 is typed. One setting, one reader: Engine.launchScript
+    static let SPEEDS = [0.25, 0.5, 1, 2, 4]
+    static let SPEED_RANGE = 0.1...20.0
+    /// "2", "0,5", "3x", "3 ×"; nil = no speed
+    static func speed(from s: String) -> Double? {
+        let t = s.lowercased().replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "x× \t"))
+        guard let v = Double(t).map({ ($0 * 100).rounded() / 100 }), SPEED_RANGE.contains(v) else { return nil }
+        return v
+    }
+    static func speedWord(_ v: Double) -> String { (v == v.rounded() ? String(Int(v)) : String(format: "%g", v)) + "x" }
+    /// the list, with the typed speed in its place when that is the one chosen
+    var speedChoices: [Double] { Self.SPEEDS.contains(speed) ? Self.SPEEDS : (Self.SPEEDS + [speed]).sorted() }
     static let DELAYS = [0, 0.25, 0.5, 1, 2]
 
     func load() {
         guard let d = fm.contents(atPath: SET_FILE), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         raw = j
-        speed = (j["speed"] as? Double) ?? 1
+        speed = (j["speed"] as? Double).flatMap { Self.SPEED_RANGE.contains($0) ? $0 : nil } ?? 1
         clickDelay = (j["clickDelay"] as? Double) ?? 0
         ignoreTravel = (j["ignoreTravel"] as? Bool) ?? false
         autoSmall = (j["autoSmall"] as? Bool) ?? true

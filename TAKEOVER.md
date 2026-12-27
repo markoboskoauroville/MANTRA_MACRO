@@ -1,5 +1,13 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v71 (27.12.2026): the playback speed beside Play.** `speedControl` in RecorderView: a click on the number empties the box for another one, the arrow
+has 0.25 0.5 1 2 4 (`Settings.SPEEDS`), any speed from 0.1 to 20 can be typed; gray at 1x, orange else. It is the old setting `speed` in settings.json
+(Settings > Playback shows the same one); every way to play goes through `Engine.launchScript`, so Play, keys, the recorded list, the door and `macro do`
+all take it, from the next run on. It divides Sleep and the time of a MouseMove, never the text, the delay between clicks or the 2 s before a run. The
+watchdog's estimate follows it (`estimateSeconds(_, speed:)`); its ceiling stays 300 s, so a slow run of a macro that clicks can still reach it. Door:
+POST /ui/speed {speed} or {typed}; GET /ui: speed, speed_box. Tests: `python3 tests/test_speed.py play|restart` (the installed app, lease macro-recorder),
+`TESTS=LibraryTests sh tests/run_editor_tests.sh`.
+
 **v70 (27.12.2026): the menu-bar icon is always the dots grid.** `AppDelegate.ICON`, one shape in every state; the colour alone tells it: orange = KEYPAD
 on or a macro runs, gray = off or paused, red = recording. The item is the icon + 8 px (macOS makes that 27 px), never another width. No words beside it: the
 state, the last message and the keys of KEYPAD are the first line of the menu (`statusWords`) and in the card under the pointer (`Overlay` only keeps the

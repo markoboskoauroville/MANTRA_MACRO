@@ -127,7 +127,7 @@ private struct RecorderSettingsView: View {
                 Text("Speed")
                 Spacer()
                 Picker("", selection: valueBinding(\.speed)) {
-                    ForEach(Settings.SPEEDS, id: \.self) { Text("\($0.clean)x").tag($0) }
+                    ForEach(settings.speedChoices, id: \.self) { Text(Settings.speedWord($0)).tag($0) }
                 }.frame(width: 130).labelsHidden()
             }
             HStack {

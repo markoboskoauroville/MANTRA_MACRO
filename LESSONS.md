@@ -455,3 +455,8 @@ now, like the other suites. And a window test with a fixed wait of 0.12 s fails 
 ## v70: a shape he likes is not a place for a state (27.12.2026, MB1)
 v69 changed the menu-bar icon's shape with the mode; with KEYPAD off his dots became a ring and he read it as a broken icon. State = colour, mode = words in
 the card and the menu. And a test of something the app refreshes twice a second waits for everything it reads, not only for the colour, which may have been right already.
+
+## v71: a setting nobody sees is a surprise (27.12.2026, MU4)
+The speed had been in Settings since the Lua, stood at 4x on his Mac, and nothing in the window said so. What changes how every macro plays stands beside
+Play, orange when it is not 1x. And the prompt of a SwiftUI TextField is drawn in AppKit's own gray whatever colour it is given: a value that must be
+orange is a Text over the empty field. A slower playback also needs a longer watchdog.

@@ -36,7 +36,7 @@ try:
     call("/ui/tab", {"tab": "library"}); time.sleep(0.4); ok(call("/ui")["tab"] == "library", "the tab LIBRARY"); shot(".library.png")
     call("/ui/new", {}); call("/ui/tab", {"tab": "library"}); call("/ui/library-open", {"macro": B}); u = call("/ui")
     ok(u["tab"] == "macro" and u["name_box"] == B and call("/ui/text")["text"] == "Sleep 11", "a click there opens it in MACRO")
-    top = [u["row"][k] for k in ("name", "play", "record", "stop", "new")]
+    top = [u["row"][k] for k in ("name", "play", "speed", "record", "stop", "new")]
     ok(len({c["mid"] for c in top}) == 1 and all(abs(b["x"] - a["x"] - a["w"] - 8) < 0.6 for a, b in zip(top, top[1:])), "name, Play, Record, Stop, New macro: one middle line, gaps of 8"); shot(".macro.png")
 finally:
     call("/ui/reset", {})

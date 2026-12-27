@@ -55,10 +55,12 @@
 // v69 (27.12.2026, Marko: "Is it numeric keypad, or above the letters?"): NUMPAD | NUMBER ROW beside KEYPAD; in NUMBER ROW the ten digits do not type.
 // v70 (27.12.2026, Marko: "you broke my old icon for macro recorder ... just remove padding around it"): the menu-bar icon is the dots grid in every
 // state, its colour alone tells the state; the item is as wide as the icon; the words stand in the card and in the first line of the menu.
+// v71 (27.12.2026, Marko: "in the UI, I need to have playback speed. When I play any macro, there should be speed applied"): the speed beside Play, a
+// list and a box to type into; the setting that was only in Settings > Playback. It scales every Sleep of whatever is played, never the text.
 import AppKit
 import SwiftUI
 
-let VERSION = 70
+let VERSION = 71
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

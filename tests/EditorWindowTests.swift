@@ -28,12 +28,12 @@ import SwiftUI
         // the command row at the window's smallest width (ROW_WIDTH): one middle line, nothing over another, nothing cut
         func row(_ state: String) {
             // v66: two rows: the name box with Play, Record, Stop, New macro (and the key of a stored macro), and the commands
-            let TOP = ["name", "play", "record", "stop", "new", "key", "learn", "autorun"]
+            let TOP = ["name", "play", "speed", "record", "stop", "new", "key", "learn", "autorun"]
             let LOW = ["find", "replace-with", "replace-all", "lock"], all = UIBridge.shared.row          // v67: Delete and Search & replace are gone, the lock stands below
-            for (what, r, n) in [("top row", all.filter { TOP.contains($0.key) }, 5), ("commands", all.filter { !TOP.contains($0.key) && !LOW.contains($0.key) }, 10),
+            for (what, r, n) in [("top row", all.filter { TOP.contains($0.key) }, 6), ("commands", all.filter { !TOP.contains($0.key) && !LOW.contains($0.key) }, 10),
                                  ("find row", all.filter { LOW.contains($0.key) }, 4)] {
                 let r = r.sorted { $0.value.minX < $1.value.minX }, mids = r.map { $0.value.midY }
-                ok(r.count == n || (what == "top row" && r.count == 8), "\(state), \(what): \(r.count) controls")
+                ok(r.count == n || (what == "top row" && r.count == 9), "\(state), \(what): \(r.count) controls")
                 ok((mids.max() ?? 0) - (mids.min() ?? 0) <= 1, "\(state), \(what): one middle line " + r.map { "\($0.key) \($0.value.midY)" }.joined(separator: ", "))
                 ok(zip(r, r.dropFirst()).allSatisfy { $0.value.maxX <= $1.value.minX + 0.5 }, "\(state), \(what): no control over another")
                 ok((r.first?.value.minX ?? -1) >= 11.5 && (r.last?.value.maxX ?? 9999) <= ROW_WIDTH - 11.5, "\(state), \(what): inside the window, \(r.first?.value.minX ?? -1) to \(r.last?.value.maxX ?? -1)")

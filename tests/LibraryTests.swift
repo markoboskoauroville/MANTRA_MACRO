@@ -54,6 +54,12 @@ import SwiftUI
         e.changed(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); ok(b.tab == "library", "a change on the disk does not leave it")
         ui(["op": "library-open", "macro": "beta"]); ok(b.tab == "macro" && e.current == "beta" && code.text == "Sleep 2\n", "a click in the Library opens it in MACRO")
         shot(".macro.png")
+        // v71: the speed typed into its box; it is a setting, the text of the macro is not touched
+        for (t, v) in [("0,25", 0.25), ("nonsense", 0.25), ("40", 0.25), ("12.5x", 12.5)] { ui(["op": "speed", "typed": t]); ok(e.settings.speed == v && b.speedBox == Settings.speedWord(v), "speed typed \(t): \(b.speedBox)") }
+        shot(".speed.png"); ok(code.text == "Sleep 2\n" && !b.unsaved, "the macro is as it was")
+        let slow = Engine.estimateSeconds("Sleep 40000\n", speed: 0.25).secs ?? 0, fast = Engine.estimateSeconds("Sleep 40000\n", speed: 4).secs ?? 0
+        ok(slow >= 160 && fast <= 11, "the watchdog's estimate follows the speed: \(slow) s at 0.25x, \(fast) s at 4x")
+        ui(["op": "speed", "typed": "1"])
         ok(e.history.rows.count == 3 && e.historyOpen(a) == nil, "every recording is still a row, and opens"); RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         ok(code.text == e.history[a]?.text, "its text stands in MACRO")
 

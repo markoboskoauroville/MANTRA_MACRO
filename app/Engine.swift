@@ -464,10 +464,18 @@ final class Engine: ObservableObject {
               let n = Int(t[r].filter { $0.isNumber }), n > 0 else { return nil }
         return min(Int(InputLock.CEILING), n)
     }
-    /// the length of a script in seconds, when it can be told: a "; lock-seconds: N" line, else its Sleeps and steps
-    static func estimateSeconds(_ t: String) -> (secs: Int?, explicit: Bool) {
+    /// v71 (Marko, 27.12.2026: "in the UI, I need to have playback speed. When I play any macro, there should be speed applied"): kept in
+    /// settings.json; the next run takes it, one that runs keeps its own. false = no speed
+    @discardableResult func setSpeed(_ v: Double) -> Bool {
+        guard Settings.SPEED_RANGE.contains(v) else { return false }
+        if settings.speed != v { settings.speed = v; settings.save() }
+        changed(); return true
+    }
+    /// the length of a script in seconds, when it can be told: a "; lock-seconds: N" line, else its Sleeps and steps. v71: at the speed it is
+    /// played with, else the watchdog would cut a slow run off; a length the macro names itself is only made longer, never shorter
+    static func estimateSeconds(_ t: String, speed: Double = 1) -> (secs: Int?, explicit: Bool) {
         if let r = t.range(of: #"(?m)^\s*;\s*lock-seconds:\s*(\d+)"#, options: .regularExpression),
-           let n = Int(t[r].filter { $0.isNumber }), n > 0 { return (n, true) }
+           let n = Int(t[r].filter { $0.isNumber }), n > 0 { return (Int((Double(n) / min(1, speed)).rounded(.up)), true) }
         var ms = 0.0, steps = 0.0
         for line in t.split(separator: "\n") {
             let l = line.trimmingCharacters(in: .whitespaces)
@@ -475,7 +483,7 @@ final class Engine: ObservableObject {
             steps += 1
             if let r = l.range(of: #"(?i)^sleep\s*\(?\s*(\d+)"#, options: .regularExpression) { ms += Double(l[r].filter { $0.isNumber }) ?? 0 }
         }
-        let s = Int((ms / 1000 + steps * 0.35).rounded(.up))
+        let s = Int((ms / 1000 / speed + steps * 0.35).rounded(.up))
         return (s >= 3 ? s : nil, false)
     }
     func stopPlayingByOverride() {
@@ -517,7 +525,7 @@ final class Engine: ObservableObject {
             lastError = (name, e.line, e.text); say(e.text, GREYC, 4); done?(false, e.text, e.line)
             return nil
         case .success(let prog):
-            let est = Engine.estimateSeconds(t)
+            let est = Engine.estimateSeconds(t, speed: settings.speed)
             // v46: the run's watchdog. "; max-hold: N" (N <= 300) is the macro's own; else its known length with room, at
             // least 60 s; a run whose length cannot be told gets 60 s. Never beyond 300 s (it was 600 until v45).
             let hard: Int
@@ -550,7 +558,7 @@ final class Engine: ObservableObject {
             playName = name
             runner.stopped = false
             runner.lastClickAt = 0
-            runner.speed = settings.speed > 0 ? settings.speed : 1
+            runner.speed = settings.speed
             runner.clickDelay = settings.clickDelay
             if usesInput { runHoldsLock = true; InputLock.shared.setLabel(name) }
             Overlay.shared.show(activeRuns.count == 1 ? "PLAY  " + name : "PLAY  \(activeRuns.count) macros", ONC)
