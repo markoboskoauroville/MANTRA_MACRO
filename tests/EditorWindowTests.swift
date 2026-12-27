@@ -14,7 +14,7 @@ import SwiftUI
         guard NSHomeDirectory().contains("editor-test-home") else { print("needs its own home (CFFIXED_USER_HOME)"); exit(2) }
         let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
         let M = "Sleep 100 ; one\nClick 1, 2\n\n    Sleep 2000\nSend \"Sleep 5\"\nSleep 30\n"
-        Macros.write("three", M); Macros.write("wrong", "Sleep 100\n")
+        Macros.write("three", M); Macros.write("wrong", "Sleep 100\n"); Macros.write("slep", "Sleep 100\nSlep 50\n")
         let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: ROW_WIDTH, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = NSHostingView(rootView: MainView(close: {}, quit: {}, edit: { _ in }, docs: {}))
         w.orderFrontRegardless(); spin(0.6)
@@ -79,6 +79,18 @@ import SwiftUI
             ui(["op": "select", "line": 3]); ui(["op": "key", "chars": "Clik 100 200\rSleep 5"]); ui(["op": "double-click", "line": 1]); c.check(); spin(0.5)
             v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p))
         }
-        print(bad == 0 ? "ALL OK (window)" : "\(bad) FAILED (window)"); exit(bad == 0 ? 0 : 1)
+// v62: every change through the door is its own undo step. The app's own loop (app.run) stands still between two calls, as
+        // the installed app does; RunLoop.run in spin() would end the step by itself and hide the fault
+        Thread.detachNewThread {
+            func door(_ c: [String: Any]) { DispatchQueue.main.sync { UIApi.ask(c) }; Thread.sleep(forTimeInterval: 0.25) }
+            func see(_ want: String, _ what: String) { DispatchQueue.main.sync { ok(c.text == want, what) } }
+            door(["op": "reset"]); door(["op": "preview", "macro": "slep"]); door(["op": "select", "line": 2]); door(["op": "key", "chars": "\t"])
+            see("Sleep 100\nSleep 50\n", "the door: Tab corrects")
+            door(["op": "double-click", "line": 1]); door(["op": "sleep", "ms": "77"]); see("Sleep 77\nSleep 50\n", "the door: one sleep changed")
+            door(["op": "undo"]); see("Sleep 100\nSleep 50\n", "undo takes back the sleep only, the correction before it stays")
+            door(["op": "undo"]); see("Sleep 100\nSlep 50\n", "the next undo takes back the correction")
+            print(bad == 0 ? "ALL OK (window)" : "\(bad) FAILED (window)"); exit(bad == 0 ? 0 : 1)
+        }
+        app.run()
     }
 }

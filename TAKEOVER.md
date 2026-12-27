@@ -7,6 +7,8 @@ Sleep line opens its dialog with "Change all sleeps"; other dialogs: menu Record
 `sh tests/run_editor_tests.sh` (no screen, own home folder) and `python3 tests/test_editor.py` (the installed app, over /ui, no real key).
 The command row: every control has `.inRow(name)`, `GET /ui` gives `row` (x, w, mid); the window test wants one middle line and nothing cut
 at `ROW_WIDTH` (1250, the window's smallest width; v60 had 1100). A new control in the row: `.inRow`, then the test says if it fits.
+**v62:** a call to /ui is followed by an empty event, else two calls are one undo step (keys and clicks bring their own event);
+`POST /ui/open {display: "built-in"}` = a closed window comes up on the Mac's own display.
 
 **tools/guard.py, 25.12.2026 (VG3, no new app version).** A guard does not begin while Vox records or writes: `wait_vox` asks 127.0.0.1:8865/debug/state, wants 1 s of idle after a take, waits 120 s at most (measured: longest of 392 takes 98 s), then begins. GUARD_VOX=0 = no wait, only for tests of Vox itself. Vox not running costs nothing. Test: `python3 tests/test_vox_wait.py` (fake servers, 15 s).
 

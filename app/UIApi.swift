@@ -1,6 +1,7 @@
 // UIApi.swift: v43 (28.11.2026). The recorder window's own API on 127.0.0.1:8829, in the style of /dashboard/open: so a test or a
 // screenshot can bring up the window, a stored macro, a dialog, without a click or a key on Marko's screen.
-//   POST /ui/open {focus: false}       the window on the screen without taking the keyboard; answers its window number
+//   POST /ui/open {focus: false}       the window on the screen without taking the keyboard; answers its window number;
+//                                      v62 {display: "built-in"}: a closed window comes up on the Mac's own display
 //   POST /ui/preview {macro: "name"}   shows that stored macro in the script view WITHOUT loading it into the player
 //                                      (settings.json is not touched); ends by itself after 5 minutes without a call, or /ui/reset
 //   POST /ui/dialog {kind}             opens the insert dialog: key, click, move, drag, wheel, text, image, waittext, window
@@ -66,16 +67,25 @@ extension Updater {
 }
 
 enum UIApi {
+    static func ask(_ c: [String: Any]) {
+        UIBridge.shared.send(c)
+        // v62: a call brings no event, and the undo manager ends a step only when one has passed: an empty one follows, as after a key
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) }
+        }
+    }
     static func api(_ method: String, _ path: String, _ j: [String: Any]) -> ([String: Any], Int) {
         guard let d = NSApp.delegate as? AppDelegate, let w = d.window else { return (["ok": false, "error": "no window yet"], 409) }
-        func ask(_ op: String) {
-            var c = j
-            c["op"] = op
-            UIBridge.shared.send(c)
-        }
+        func ask(_ op: String) { UIApi.ask(j.merging(["op": op]) { $1 }) }
         switch (method, path) {
         case ("POST", "/ui/open"):
             if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+            // v62 {display: "built-in"}: a window that is not on the screen yet comes up in the middle of the Mac's own display
+            if !w.isVisible, j["display"] as? String == "built-in", let s = NSScreen.screens.first(where: {
+                CGDisplayIsBuiltin($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0) != 0 }) {
+                w.setFrameOrigin(NSPoint(x: s.visibleFrame.midX - w.frame.width / 2, y: s.visibleFrame.midY - w.frame.height / 2))
+            }
             if j["focus"] as? Bool ?? true { d.show() } else { w.orderFrontRegardless() }
             return (["ok": true, "window_number": w.windowNumber, "version": VERSION], 200)
         case ("POST", "/ui/close"):

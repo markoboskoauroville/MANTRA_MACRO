@@ -19,7 +19,7 @@ def ok(c, what):
     print(("ok   " if c else "FAIL ") + what)
 def text(): return call("/ui/text")
 was = call("/ui")["visible"]
-if not was: call("/ui/open", {"focus": False}); time.sleep(0.6)
+if not was: call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.6)
 t0 = text()
 if t0["dirty"]: sys.exit("STOPPED: the window holds unsaved changes, they are his")
 assert not os.path.exists(FILE), FILE + " exists"
