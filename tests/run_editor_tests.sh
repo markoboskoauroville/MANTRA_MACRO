@@ -19,15 +19,15 @@ PY
 swiftc -swift-version 5 -parse-as-library -enable-testing -incremental -j8 -module-name MacroApp -emit-module -emit-module-path $B/MacroApp.swiftmodule \
   -output-file-map $B/map.json -c $SRC > $B/build.log 2>&1 || { grep error: $B/build.log; exit 1; }
 OBJ=$(for f in $SRC; do echo $B/$(basename $f .swift).o; done)
-for T in ${TESTS:-EditorTests EditorWindowTests}; do
+for T in ${TESTS:-EditorTests EditorWindowTests HistoryTests}; do
   [ -f tests/$T.swift ] || continue
   ( swiftc -swift-version 5 -parse-as-library -I $B tests/$T.swift $OBJ -o $B/$T > $B/$T.log 2>&1 || { grep error: $B/$T.log; exit 1; } ) &
   P="$P $!"
 done
 for p in $P; do wait $p; done
 [ -n "$NO_RUN" ] && exit 0
-for T in ${TESTS:-EditorTests EditorWindowTests}; do [ -f tests/$T.swift ] || continue
-  [ $T = EditorWindowTests ] && H=$PWD/$B/editor-test-home && rm -rf "$H" && mkdir -p "$H" && export CFFIXED_USER_HOME="$H"
+for T in ${TESTS:-EditorTests EditorWindowTests HistoryTests}; do [ -f tests/$T.swift ] || continue
+  [ $T != EditorTests ] && H=$PWD/$B/editor-test-home && rm -rf "$H" && mkdir -p "$H" && export CFFIXED_USER_HOME="$H"
   $B/$T ~/.mantra_macro/macros/*.ahk
 done
 

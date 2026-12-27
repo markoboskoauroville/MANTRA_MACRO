@@ -16,6 +16,7 @@ final class Engine: ObservableObject {
     static let shared = Engine()
     let settings = Settings()
     var quick = QuickKeys(file: DIR + "/quick.json", read: { Macros.read($0).text })      // v59: the 16 keypad keys
+    let history = History(dir: Engine.HIST_DIR, rawDir: REC_DIR, read: { Macros.read($0).text })      // v63
     @Published var recording = false { didSet { KeyRemap.shared.recording = recording } }
     @Published var playing = false
     @Published var activeRuns: [RunningMacro] = []
@@ -57,6 +58,7 @@ final class Engine: ObservableObject {
         mkdirs(DIR, MAC_DIR, IMG_DIR)
         settings.load()
         quick.load(); quick.refresh()
+        startHistory()                           // v63
         if let c = settings.current { _ = loadMacro(c, quiet: true) }
         armAutoRunKeys()
         KeyRemap.shared.onMacro = { [unowned self] n in
@@ -193,13 +195,18 @@ final class Engine: ObservableObject {
         while let l = events.last, l.kind == "keyDown" || l.kind == "keyUp", ours.contains(l.code ?? -1) { events.removeLast() }
         mkdirs(DIR, REC_DIR)
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let recorded = f.string(from: Date())
+        let ended = Date(), recorded = f.string(from: ended)
+        // v63: two recordings in one minute no longer share a file
+        let base = Macros.croName(ended)
+        var raw = base, nth = 2
+        while has(REC_DIR + "/" + raw + ".json") { raw = base + " (\(nth))"; nth += 1 }
+        var rawKept = false
         // the raw events are kept by date, always; the macro itself is a script
         let enc = JSONEncoder()
         if let evd = try? enc.encode(events), let evj = try? JSONSerialization.jsonObject(with: evd),
            let d = try? JSONSerialization.data(withJSONObject: ["version": 1, "recorded": recorded, "events": evj]) {
             try? d.write(to: URL(fileURLWithPath: LAST_JSON))
-            try? d.write(to: URL(fileURLWithPath: REC_DIR + "/" + Macros.croName() + ".json"))
+            rawKept = (try? d.write(to: URL(fileURLWithPath: REC_DIR + "/" + raw + ".json"), options: .atomic)) != nil
         }
         let title = (pending ?? "last recording") + ", recorded " + recorded
         let t = Script.fromEvents(events, keyNames: KeyMap.names,
@@ -211,6 +218,10 @@ final class Engine: ObservableObject {
                                   minWaitMs: settings.minWaitMs)
         _ = writeText(LAST_AHK, t)
         text = t
+        // v63: in the History at once, saved as a macro or not
+        let row = events.isEmpty ? nil : history.add(name: pending ?? raw, recorded: ended, seconds: ended.timeIntervalSince1970 - t0, text: t,
+                                                     macro: pending, raw: rawKept ? raw + ".json" : nil)
+        settings.historyRow = pending == nil ? row : nil
         if let p = pending {
             Macros.write(p, t)
             current = p; pending = nil
@@ -219,7 +230,8 @@ final class Engine: ObservableObject {
             view.store(p) { [weak self] v in if v != nil { self?.changed() } }
         } else {
             current = nil
-            say("\(events.count) events recorded", GREYC, 1.4)
+            if row == nil && !events.isEmpty { say("the recording could not be written into the History", ORANGEC, 5) }
+            else { say("\(events.count) events recorded" + (row == nil ? "" : ", kept in History"), GREYC, 1.4) }
         }
         settings.current = current; settings.save()
         changed()
@@ -272,6 +284,7 @@ final class Engine: ObservableObject {
         if let e = Macros.write(n, t) { return (false, e, nil) }
         if current == n { text = t }
         quick.refresh()                                          // v59: a quick key's copy follows the edit
+        history.refresh()                                        // v63: and its row in the History
         changed()
         if case .failure(let e) = Script.parse(t) { return (true, "saved, but " + e.text, e.line) }
         return (true, nil, nil)
@@ -283,6 +296,7 @@ final class Engine: ObservableObject {
         if let e = Macros.rename(old, n) { return say(e, GREYC, 2) }
         Slots.rename(&settings.slots, old, n)
         quick.renamed(old, n)                                    // v59
+        history.macroRenamed(old, n)                             // v63
         Refs.rename(old, n)
         if current == old { current = n; settings.current = n }
         if let trigger = settings.visualTriggers.removeValue(forKey: old) { settings.visualTriggers[n] = trigger }
@@ -292,8 +306,10 @@ final class Engine: ObservableObject {
     }
     func trash(_ n: String) {
         quick.refresh()                                          // v59: a quick key keeps its copy of a macro that goes
+        history.refresh()                                        // v63: the History too
         if let e = Macros.trash(n) { return say(e, GREYC, 2) }
         quick.willDelete(n)
+        history.macroDeleted(n)
         Refs.trash(n)
         Slots.remove(&settings.slots, n)
         if current == n { current = nil; settings.current = nil; text = nil }

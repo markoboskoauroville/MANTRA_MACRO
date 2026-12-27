@@ -241,6 +241,11 @@ struct MainView: View {
     @State private var macroName = ""
     @State private var showMacroBrowser = false
     @State private var showMacroPicker = false
+    @State private var showHistory = false               // v63: the tab HISTORY
+    @State private var shownRow: String?                 // v63: the History row whose text stands in the editor (an unsaved recording)
+    @State private var renamingRow: String?
+    @State private var rowName = ""
+    @FocusState private var rowNameFocused: Bool
     @FocusState private var macroFieldFocused: Bool
     @State private var dirty = false
     @State private var previewing = false
@@ -295,7 +300,7 @@ struct MainView: View {
             VStack(spacing: 0) {
                 titleBar
                 macroNameBar
-                if let n = e.current, !showMacroBrowser { activeBar(n) }
+                if let n = e.current, !showMacroBrowser, !showHistory { activeBar(n) }
                 toolbar
                 table
                 statusBar
@@ -308,7 +313,8 @@ struct MainView: View {
             bridge.shown = shownMacro
             code.locked = e.settings.editorLocked
             code.changed = {
-                dirty = true
+                // v63: an unsaved recording has nothing to save: its History row takes every change
+                if !previewing, let r = shownRow, r == e.settings.historyRow, e.current == nil { e.historyEdited(r, code.text) } else { dirty = true }
                 if !applying && actionEditorOpen { closeEditor() }          // he types in the text: a dialog over an older line goes
             }
             code.caretMoved = {
@@ -327,6 +333,10 @@ struct MainView: View {
             if actionEditorOpen { applyEdit() }          // v43: what is typed in the editor is not lost when another macro comes into the player
             if !dirty { reload() }
         }
+        .onChange(of: e.recording) { on in          // File > New macro, then Record: the recording comes into the empty text
+            if !on, dirty, code.text.trimmedWS.isEmpty, e.current == nil, e.text != nil { let n = macroName; dirty = false; reload(); macroName = n }
+        }
+        .onChange(of: showHistory) { bridge.tab = $0 ? "history" : "macro" }
         .onChange(of: shownMacro) { bridge.shown = $0 }          // v60: the door tells the same
         .onChange(of: dirty || actionEditorOpen) { bridge.unsaved = $0 }
         .onChange(of: dirty) { d in bridge.dirty = d }
@@ -403,7 +413,8 @@ struct MainView: View {
 
     private var macroNameBar: some View {
         HStack(spacing: 8) {
-            Text("MACRO").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
+            tabButton("MACRO", !showHistory) { showHistory = false }
+            tabButton("HISTORY", showHistory) { showHistory = true }
             HStack(spacing: 0) {
                 TextField("Name or search a macro", text: $macroName)
                     .textFieldStyle(.plain)
@@ -412,14 +423,14 @@ struct MainView: View {
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .onSubmit { submitMacroName() }
                     .onChange(of: macroName) { _ in
-                        if macroFieldFocused { showMacroBrowser = true }
+                        if macroFieldFocused { showMacroBrowser = true; showHistory = false }
                     }
                 if !macroName.isEmpty {
                     Button(action: { macroName = ""; showMacroBrowser = true; macroFieldFocused = true }) {
                         Image(systemName: "xmark.circle.fill").foregroundColor(.off)
                     }.buttonStyle(.plain).padding(.trailing, 5)
                 }
-                Button(action: { showMacroPicker = true; showMacroBrowser = true; macroFieldFocused = false }) {
+                Button(action: { showMacroPicker = true; showMacroBrowser = true; showHistory = false; macroFieldFocused = false }) {
                     Image(systemName: "chevron.down").frame(width: 32, height: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -658,7 +669,9 @@ struct MainView: View {
 
     @ViewBuilder
     private var table: some View {
-        if showMacroBrowser {
+        if showHistory {
+            historyTable
+        } else if showMacroBrowser {
             macroBrowser
         } else {
             actionTable
@@ -711,6 +724,83 @@ struct MainView: View {
         }
     }
 
+    // MARK: v63, HISTORY (Marko, 27.12.2026: "Make a History tab, and then I can see history of recorded macros")
+
+    private func tabButton(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(on ? .on : .white)
+                .padding(.horizontal, 10).frame(minHeight: 30).background(RoundedRectangle(cornerRadius: 5).fill(on ? Color.slate : .clear)).contentShape(Rectangle())
+        }.buttonStyle(.plain).fixedSize().accessibilityIdentifier("tab-" + title.lowercased()).accessibilityValue(on ? "on" : "off")
+    }
+
+    private static let rowDate: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d.M.yyyy HH:mm:ss"; return f }()
+
+    private var historyTable: some View {
+        let rows = e.history.rows
+        return VStack(spacing: 0) {
+            HStack {
+                Text("RECORDED MACROS, NEWEST FIRST").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.off)
+                Spacer()
+                Button("Delete all…") { askDelete(rows.map(\.id), "all \(rows.count) recordings") }.disabled(rows.isEmpty).accessibilityIdentifier("history-delete-all")
+            }
+            .padding(.horizontal, 10).frame(height: 30).background(Color.slate.opacity(0.7))
+            List(rows) { r in historyRow(r).listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)) }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .overlay { if rows.isEmpty { Text("Nothing recorded yet. Every recording comes here by itself.").foregroundColor(.off) } }
+        }
+    }
+
+    private func historyRow(_ r: History.Row) -> some View {
+        let shown = r.id == shownRow || (r.macro != nil && r.macro == e.current)
+        let long: String = r.seconds < 60 ? String(format: "%.1f s", r.seconds) : "\(Int(r.seconds) / 60) min \(Int(r.seconds) % 60) s"
+        var facts: String = Self.rowDate.string(from: r.recorded) + " · " + long
+        facts += " · \(r.lines) line" + (r.lines == 1 ? "" : "s")
+        if let m = r.macro { facts += " · saved as " + m }
+        return HStack(spacing: 8) {
+            Image(systemName: shown ? "circle.fill" : "clock.arrow.circlepath").foregroundColor(shown ? .on : .off).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                if renamingRow == r.id {
+                    TextField("Name", text: $rowName).textFieldStyle(.roundedBorder).frame(maxWidth: 360).focused($rowNameFocused)
+                        .onSubmit { endRename(r.id) }.onExitCommand { renamingRow = nil }.accessibilityIdentifier("history-name")
+                } else {
+                    Text(r.name).font(.system(size: 13, weight: .medium, design: .monospaced)).lineLimit(1)
+                }
+                Text(facts)
+                    .font(.system(size: 10)).foregroundColor(.off).lineLimit(1)
+            }
+            Spacer()
+            historyButtons(r)
+        }
+        .padding(.vertical, 4)
+    }
+    private func historyButtons(_ r: History.Row) -> some View {
+        HStack(spacing: 8) {
+            Button("Run") { tell(e.historyRun(r.id)) }.accessibilityIdentifier("history-run")
+            Button("Open") { openRow(r) }.accessibilityIdentifier("history-open")
+            Button(renamingRow == r.id ? "OK" : "Rename") {
+                if renamingRow == r.id { endRename(r.id) } else { rowName = r.name; renamingRow = r.id; rowNameFocused = true }
+            }.accessibilityIdentifier("history-rename")
+            Button("Save as macro") { tell(e.historySave(r.id)) }.disabled(r.macro != nil).accessibilityIdentifier("history-save")
+            Button("Delete…") { askDelete([r.id], r.name) }.accessibilityIdentifier("history-delete")
+        }
+    }
+    private func tell(_ why: String?) { if let why { e.say(why, ORANGEC, 4) } }
+    private func endRename(_ id: String) { tell(e.historyRename(id, rowName)); renamingRow = nil }
+    private func openRow(_ r: History.Row) {
+        guard confirmLeave("Opening " + r.name + " replaces it.") else { return }
+        if let why = e.historyOpen(r.id) { return tell(why) }
+        dirty = false; previewing = false; macroFieldFocused = false; showHistory = false
+        reload()
+    }
+    private func askDelete(_ ids: [String], _ what: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "Delete " + what + " from the History?"
+        a.informativeText = "Gone from the disk for good. Macros you saved stay in the list of macros."
+        a.addButton(withTitle: "Delete"); a.addButton(withTitle: "Cancel")
+        if a.runModal() == .alertFirstButtonReturn { tell(e.historyDelete(ids)) }
+    }
+
     // MARK: the script view, drawn as a code editor (ScriptView.swift): line numbers, colours, indentation
 
     private var actionTable: some View {
@@ -747,11 +837,14 @@ struct MainView: View {
     private var statusBar: some View {
         HStack {
             let actionCount = rows.filter { $0.action.caseInsensitiveCompare("Comment") != .orderedSame }.count
-            if showMacroBrowser {
+            if showHistory {
+                Text("\(e.history.rows.count) in History")
+            } else if showMacroBrowser {
                 Text("\(Macros.list().filter { macroName.isEmpty || $0.lowercased().contains(macroName.lowercased()) }.count) saved macros")
             } else {
                 Text("\(actionCount) action\(actionCount == 1 ? "" : "s")")
             }
+            if shownRow != nil && !showMacroBrowser && !showHistory { Text("· kept in History") }
             if dirty && !showMacroBrowser { Text("· unsaved").foregroundColor(.amber) }
             if e.recording { Text("· recording \(e.pending ?? "")").foregroundColor(.rec) }
             if e.playing { Text("· playing \(e.playName)").foregroundColor(.on) }
@@ -759,7 +852,9 @@ struct MainView: View {
                 Text("! line \(code.caretLine): \(why)" + (code.locked ? "" : "  ·  Tab corrects it")).foregroundColor(.amber).lineLimit(1)
             }
             Spacer()
-            if showMacroBrowser {
+            if showHistory {
+                Text("Every recording stays here until you delete it")
+            } else if showMacroBrowser {
                 Text("Type above to filter · pick a macro to load").font(.system(size: 11))
             } else {
                 TextField("Search the text", text: $search).frame(width: 210).onSubmit { code.find(search, next: true) }
@@ -1319,6 +1414,7 @@ struct MainView: View {
         previewing = false
         let text = e.text ?? e.current.flatMap { Macros.read($0).text } ?? (readText(LAST_AHK) ?? "")
         if text != code.text { closeEditor() }       // a dialog over a line of the macro that goes
+        shownRow = e.current == nil && e.text != nil ? e.settings.historyRow : nil
         code.load(text)                              // the same text again changes nothing: the caret and undo stay
         if !macroFieldFocused {
             macroName = e.current ?? e.pending ?? ""
@@ -1417,6 +1513,7 @@ struct MainView: View {
             e.settings.current = name
             _ = Slots.autoPlace(&e.settings.slots, name)
             e.settings.save()
+            if let r = shownRow { e.historySaved(r, as: name); shownRow = nil }          // v63: the row follows the macro from now on
             macroName = name
             macroFieldFocused = false
             showMacroBrowser = false
@@ -1434,6 +1531,7 @@ struct MainView: View {
         e.current = nil
         e.text = nil
         e.settings.current = nil
+        e.settings.historyRow = nil; shownRow = nil; showHistory = false
         e.settings.save()
         code.load("")
         previewing = false
@@ -1472,6 +1570,7 @@ struct MainView: View {
             let name = c["macro"] as? String ?? ""
             guard let text = Macros.read(name).text else { return }
             closeEditor()
+            shownRow = nil; showHistory = false
             code.load(text)
             code.setCaret(line: 1)
             macroName = name
@@ -1517,6 +1616,7 @@ struct MainView: View {
                 }
             }
         case "play": playShown()
+        case "tab": showHistory = c["tab"] as? String == "history"
         case "undo": code.view.undoManager?.undo()
         case "double-click":
             code.setCaret(line: c["line"] as? Int ?? 1)

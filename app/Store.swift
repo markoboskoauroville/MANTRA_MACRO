@@ -119,6 +119,7 @@ final class Settings {
     var zones: [String: Zone] = [:]
     var visualTriggers: [String: VisualTrigger] = [:]
     var current: String?
+    var historyRow: String?            // v63: the History row of the unsaved recording in the player
     // v14 (Marko, 3.11.2026: "A switcher on our application is just enabling or disabling that macro remotely inside the
     // macro recorder"): a macro can have its own key (F1, or a chord) that plays it; each one on or off, from the inbox
     var triggers: [String: Trigger] = [:]
@@ -148,6 +149,7 @@ final class Settings {
         combineText = (j["combineText"] as? Bool) ?? true
         minWaitMs = (j["minWaitMs"] as? Double) ?? 500
         current = j["current"] as? String
+        historyRow = j["historyRow"] as? String
         slots = Slots.normalise(j["slots"])
         zones = [:]
         if let z = j["zones"] as? [String: Any] {
@@ -203,6 +205,7 @@ final class Settings {
         if autorun.isEmpty { j.removeValue(forKey: "autorun") } else { j["autorun"] = autorun.sorted() }
         j["visualTriggers"] = visualTriggers.mapValues { ["image": $0.image, "on": $0.on] as [String: Any] }
         if j["current"] is NSNull { j.removeValue(forKey: "current") }
+        j["historyRow"] = historyRow
         if let d = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: URL(fileURLWithPath: SET_FILE), options: .atomic)
         }

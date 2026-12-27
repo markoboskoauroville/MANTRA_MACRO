@@ -15,6 +15,7 @@
 //                                      v61 row: {control: x, w, mid} of the command row
 //   POST /ui/update                    v60: the click on the version; POST /ui/keypad-alone {on}: the switch;
 //                                      POST /ui/load {macro}: a stored macro into the player
+//   POST /ui/tab {tab}                 v63: macro or history; POST /ui/record {on}: the Record button; the rows: /history (History.swift)
 //   POST /ui/close                     the window off the screen (a capture that waits is cancelled)
 // A screenshot of the window without a click: `screencapture -l <window_number> file.png`.
 import SwiftUI
@@ -27,6 +28,7 @@ final class UIBridge: ObservableObject {
     var unsaved = false                      // v60: changes in the window that are in no file
     weak var code: CodeText?                     // v61: the text editor of the window
     var dialogOpen = false, dirty = false
+    var tab = "macro"                             // v63: macro or history
     var row: [String: CGRect] = [:]              // v61: where each control of the command row stands (points in the window, y down)
     var command: [String: Any] = [:]
     func send(_ c: [String: Any]) { command = c; seq += 1 }
@@ -95,7 +97,7 @@ enum UIApi {
             return (["ok": true], 200)
         case ("POST", "/ui/preview"), ("POST", "/ui/dialog"), ("POST", "/ui/select"), ("POST", "/ui/edit"),
              ("POST", "/ui/key"), ("POST", "/ui/undo"), ("POST", "/ui/play"), ("POST", "/ui/double-click"), ("POST", "/ui/lock"), ("POST", "/ui/sleep"),
-             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"):
+             ("POST", "/ui/close-dialog"), ("POST", "/ui/reset"), ("POST", "/ui/tab"):
             ask(String(path.dropFirst("/ui/".count)))
             return (["ok": true, "window_number": w.windowNumber], 200)
         case ("POST", "/ui/update"):              // v60: the click on the version
@@ -106,6 +108,11 @@ enum UIApi {
             if UIBridge.shared.unsaved || e.playing || e.recording { return (["ok": false, "error": "unsaved changes, a macro or a recording"], 409) }
             guard Macros.exists(n), e.loadMacro(n, quiet: true) else { return (["ok": false, "error": "no macro called " + n], 404) }
             return (["ok": true, "shown_macro": n], 200)
+        case ("POST", "/ui/record"):              // v63: {on}: the Record button; what it records is not saved as a macro
+            let e = Engine.shared, on = j["on"] as? Bool ?? !e.recording
+            if on && (UIBridge.shared.unsaved || e.playing) { return (["ok": false, "error": "unsaved changes or a macro runs"], 409) }
+            if on != e.recording { e.toggleRecording() }
+            return (["ok": e.recording == on, "recording": e.recording, "history_row": e.settings.historyRow ?? ""], e.recording == on ? 200 : 409)
         case ("POST", "/ui/keypad-alone"):        // v60: {on: true|false}
             guard let on = j["on"] as? Bool else { return (["ok": false, "error": "send {\"on\": true} or {\"on\": false}"], 409) }
             Engine.shared.setKeypadAlone(on)
@@ -120,7 +127,7 @@ enum UIApi {
             return (["ok": true, "visible": w.isVisible, "window_number": w.windowNumber, "capture_armed": InputCapture.shared.armed,
                      "version": BUNDLE_VERSION, "update_status": UIBridge.shared.updateStatus, "unsaved": UIBridge.shared.unsaved,
                      "shown_macro": shown ?? "", "quick_keys": e.quick.signs(shown).joined(separator: " "),
-                     "keypad_alone": e.settings.keypadAlone,
+                     "keypad_alone": e.settings.keypadAlone, "tab": UIBridge.shared.tab, "recording": e.recording,
                      "row": UIBridge.shared.row.mapValues { ["x": $0.minX, "w": $0.width, "mid": $0.midY] }], 200)
         default:
             return (["error": "no such route"], 404)

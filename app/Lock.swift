@@ -1052,6 +1052,9 @@ final class LockServer {
             // v41: the Dashboard (Dashboard.swift): GET /dashboard, /dashboard/log, POST /dashboard/play|pause|stop|stop-all|start|open|close
             case (_, _) where path.hasPrefix("/dashboard"):
                 let r = Dashboard.shared.api(method, path, j); out = r.0; code = r.1
+            // v63: the History (History.swift)
+            case (_, _) where path == "/history" || path.hasPrefix("/history/"):
+                let r = Engine.shared.historyApi(method, path, j); out = r.0; code = r.1
             // v43: the recorder window itself (UIApi.swift): POST /ui/open {focus}, /ui/preview, /ui/dialog, /ui/edit, /ui/close ...
             case (_, _) where path == "/ui" || path.hasPrefix("/ui/"):
                 let r = UIApi.api(method, path, j); out = r.0; code = r.1

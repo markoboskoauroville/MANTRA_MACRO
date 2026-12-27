@@ -1,5 +1,12 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v63 (27.12.2026): HISTORY.** Tabs MACRO | HISTORY in the name row. `app/History.swift`: one file a row, `~/.mantra_macro/history/<id>.json`,
+written in `Engine.stopRecording`; no index. `settings.historyRow` = the row of the unsaved recording in the player: the window writes every
+change into it (`shownRow` in RecorderView says whose text stands in the editor; any other text is "unsaved" as before). `macro` in a row =
+the saved macro it became: the row follows that file, a deleted macro leaves the last text. At start every file of `recordings/` without a row
+gets one, so deleting a row deletes its raw events too. Routes: GET /history, POST /history/text|rename|run|open|save|delete|delete-all, /ui/tab,
+/ui/record. Tests: `sh tests/run_editor_tests.sh` (off screen), `python3 tests/test_history.py` (the installed app: quits and starts it, 17 s).
+
 **v61 (27.12.2026): the script of the window is plain text.** `app/CodeEditor.swift` (one NSTextView + gutter; every change that is not typed
 goes through `CodeText.write`: one undo step, refused by the LOCK), `app/SyntaxFix.swift` (`Script.problems` = the lines that cannot run,
 `Script.fix` = the right line; it only proposes, the app's own parser judges). LOCK = `editorLocked` in settings.json. A double click on a

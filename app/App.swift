@@ -40,10 +40,12 @@
 // macro is on stand beside the Quick assign icon. KEYPAD ALONE: a switch; a keypad key with a macro runs it with no modifiers.
 // v61 (27.12.2026, Marko: "make macro editor normal text editor ... Instead of edit button, make a lock"): the script is plain text
 // (CodeEditor.swift), LOCK, '!' before the number of a line that cannot run and Tab corrects it (SyntaxFix.swift), Change all sleeps.
+// v63 (27.12.2026, Marko: "Make a History tab ... I don't need to manually save"): every recording is a row in the History
+// (History.swift) the moment it stops; edits go into the row; rename, run, open, save as a macro, delete.
 import AppKit
 import SwiftUI
 
-let VERSION = 62
+let VERSION = 63
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
