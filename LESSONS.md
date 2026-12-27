@@ -470,3 +470,7 @@ A deleted thing needs a mark of its own, or a move that runs at every start brin
 An AX call on another app is a message to it; on the calling app itself macOS runs AppKit at once on the calling thread. From a server's thread a move of an
 own window ends the app, with no crash report. A move to the same place does nothing and hides it: the two calls logged "ok" before the fall were such ones.
 A Swift function in the module with the name of a system function stands in front of it everywhere, so the rule lives in one file and not at 60 callers.
+
+## v74: a sign for others stands before the thing it announces (27.12.2026)
+The marker file was written after the tap, the bars and the dark: 2 to 24 ms in which a key was swallowed and no marker stood. Order: sign, then act; act
+failed, sign away. Seen from outside only with a stream of made-up keys (F20 key-ups, nothing keeps or replays them) and a tap at the end of the chain.

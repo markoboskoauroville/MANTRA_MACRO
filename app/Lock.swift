@@ -624,7 +624,8 @@ final class InputLock {
         problem = nil
         startAt = Date(); escSince = nil
         macroPos = CGEvent(source: nil)?.location
-        guard installTap() else {
+        // v74: the marker first, then the tap: whoever types looks at the marker (Vox), and no key may be swallowed before it stands
+        guard InputLock.marked(markerPath, owner.isEmpty ? text : owner + ": " + text, start: installTap) else {
             problem = "the input lock could not start its event tap (Accessibility): nothing is blocked"
             state = .off; manualHold = false
             Engine.shared.say(problem!, GREYC, 5)
@@ -640,7 +641,6 @@ final class InputLock {
             if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) }
             lastActivity = Spotlight.shared.readyAt        // the 2 s notice is not the holder's idle time (the lease's 4 s start after it)
         }
-        try? (owner.isEmpty ? text : owner + ": " + text).write(toFile: markerPath, atomically: true, encoding: .utf8)   // v34: startupCheck
         visCheckAt = Date().addingTimeInterval(0.4)
         BlobCenter.shared.lockTaken()      // v48: only clears an old done blob, none is shown any more;      // (Marko's own MACRO runs give no notice)  // v32: a pending "You can use the computer now" waits again
         ticker?.invalidate()
@@ -855,6 +855,13 @@ final class InputLock {
 
     // MARK: the tap: Marko's hands stop here
 
+    /// v74: writes the marker, then starts the filter; no filter, no marker (startupCheck reads one that was left behind)
+    static func marked(_ path: String, _ text: String, start: () -> Bool) -> Bool {
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+        if start() { return true }
+        try? FileManager.default.removeItem(atPath: path)
+        return false
+    }
     private func installTap() -> Bool { tap.stop(); return tap.start() }
     private func removeTap() { tap.stop() }
 

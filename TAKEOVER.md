@@ -1,5 +1,10 @@
 # TAKEOVER: the macro recorder on a fresh Mac
 
+**v74 (27.12.2026): the guard's marker stands before the first key is swallowed.** `InputLock.marked` writes ~/.mantra_macro/lock_held, then starts the
+tap, and removes the file when the tap cannot start. Until v73 the file came after the bars and the dark: 2 to 9 ms in which a key was swallowed and
+no marker stood. An app that types looks at the marker right before its key; /status waits for the main thread, so after the marker it says on.
+Tests: `python3 tests/test_marker.py` (the installed app, lease macro-recorder), `TESTS=MarkerTests sh tests/run_editor_tests.sh` (the tap that fails).
+
 **v73 (27.12.2026): the app no longer ends when its own window is moved by accessibility.** app/AXOwn.swift has functions with the names of the system's
 AXUIElement calls and stands in front of them in the whole app: an element of our own pid is asked on the main thread, every other app on the caller's
 thread as before. So `macro ax-window "Macro Recorder (Mantra)" ...` and AXWindow are covered with nothing changed at the callers. With no
