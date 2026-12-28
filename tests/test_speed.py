@@ -5,6 +5,7 @@ are put back.  (lease macro-recorder)
   python3 tests/test_speed.py play [picture.png]   about 35 s
   python3 tests/test_speed.py restart              the speed is kept when the app is quit and started again (the window comes back where it was)"""
 import json, os, subprocess, sys, time, uuid
+import hands
 import test_v60 as T
 from test_v60 import call, check, until, macro, D
 TEXT = "Sleep 400\nSleep 400\nSleep 400\n"; tag = uuid.uuid4().hex[:6]; NAME = f"zz speed {tag}"; FILE = f"{D}/macros/{NAME}.ahk"; ROW = f"zz row {tag}"
@@ -26,8 +27,8 @@ def recorded():
     open(f"{D}/macros/{ROW}.ahk", "w").write(TEXT); call("/ui/library/delete", {"name": ROW, "confirm": True})
     return next((r["id"] for r in call("/history")["rows"] if r["name"] == ROW), None)
 def play():
-    ui = ready(); q = D + "/quick.json"; quick = open(q, "rb").read() if os.path.exists(q) else None
-    s = json.load(open(D + "/settings.json")); his, slots = s.get("historyRow"), s.get("slots")
+    ui = ready(); was = hands.player(); print("his player:", was); q = D + "/quick.json"; quick = open(q, "rb").read() if os.path.exists(q) else None
+    slots = json.load(open(D + "/settings.json")).get("slots")
     rows = {r["id"] for r in call("/history")["rows"]}; row = None
     key = next((k for k in "7852" if k not in json.loads(quick or b"{}")), None)
     try:
@@ -59,10 +60,9 @@ def play():
             if os.path.exists(q): os.remove(q)
         else: open(q, "wb").write(quick)
         macro("quick", "list")
-        if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
-        elif his: call("/history/open", {"id": his})
         for f in (FILE, f"{D}/macros/{ROW}.ahk", f"{D}/trash/{ROW}.ahk"):
             if os.path.exists(f): os.remove(f)
+        left = hands.put_back(was); check(not left, f"his player is as before, an empty one too {left or was}")      # v76
     check({r["id"] for r in call("/history")["rows"]} == rows, "his recorded list is as before")
     time.sleep(0.4); u = call("/ui"); s = json.load(open(D + "/settings.json"))
     check(all(u[k] == ui[k] for k in ("speed", "shown_macro", "keypad_alone", "keypad_keys", "frame")) and s.get("slots") == slots, f"his speed ({ui['speed']}x), macro, KEYPAD, slots and window are as before")

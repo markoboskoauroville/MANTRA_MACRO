@@ -52,8 +52,7 @@ def start(way):
     if way == "library": call("/ui/library/run", {"name": N})
     elif way == "play": call("/ui/play", {})
     elif way == "hotkey":
-        # an up first: the lock swallows the up of the key that started a run, and macOS then takes the next press for a held key (v74 too, own item)
-        for down in (False, True, False):
+        for down in (True, False):                     # v76: no extra up before it any more
             e = Q.CGEventCreateKeyboardEvent(None, 80, down); Q.CGEventSetFlags(e, Q.kCGEventFlagMaskControl | Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskSecondaryFn)
             Q.CGEventPost(Q.kCGHIDEventTap, e); time.sleep(0.03)
     else: quick("press", KEY)                          # the real chord, through macOS
@@ -72,7 +71,7 @@ if idle < 60: sys.exit("STOPPED: he is at the Mac")
 hands.hold("where inside")
 was = call("/ax/focused").get("app")
 te = subprocess.run(["pgrep", "-x", "TextEdit"], capture_output=True).returncode == 0; calc = subprocess.run(["pgrep", "-x", "Calculator"], capture_output=True).returncode == 0
-print("his player:", settings("current")); his = docs(); keep = {k: settings(k) for k in ("triggers", "slots", "autorun", "keys", "current")}; before = files(); player = settings("current"); QF = D + "/quick.json"; pads = open(QF, "rb").read()
+print("his player:", settings("current")); his = docs(); keep = {k: settings(k) for k in ("triggers", "slots", "autorun", "keys", "current")}; before = files(); player = hands.player(); QF = D + "/quick.json"; pads = open(QF, "rb").read()
 KEY = next((s["key"] for s in call("/ui/quick")["slots"] if s["empty"]), None)
 wait = int(2500 * (settings("speed") or 1))          # the playback speed divides a Sleep
 def write(w): open(F, "w").write(f'SendText "{w}1"\nSleep {wait}\nSendText "{w}2"\n')
@@ -106,12 +105,12 @@ try:
         ok("not started" in e and "#q#" not in text(ONE) + text(TWO), f"{way}: the wrong place at the start, nothing typed | {e}")
 finally:
     for n in (ONE, TWO): osa(f'tell application "TextEdit" to close document "{n}" saving no')
-    if player and settings("current") != player: call("/ui/library-open", {"macro": player}); time.sleep(0.6)
     if os.path.exists(F): call("/ui/library/delete", {"name": N, "confirm": True}); time.sleep(0.6)
     if open(QF, "rb").read() != pads: open(QF, "wb").write(pads); quick("list")          # the app reads the file again
     for f in glob.glob(f"{D}/trash/*{tag}*"): os.remove(f)
     for f in glob.glob(f"{D}/history/*"):
         if os.path.isfile(f) and N in open(f, errors="ignore").read(): os.remove(f)
+    left = hands.put_back(player); ok(not left, f"his player is as before, an empty one too {left or player}")      # v76
     close_empty()
     if not calc: osa('tell application "Calculator" to quit')
     if not te: osa('tell application "TextEdit" to quit saving no')

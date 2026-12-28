@@ -29,3 +29,29 @@ def theirs(path):
     """a macro another program writes whenever it likes. Mantra Workflow rewrote one at 23:51:40, inside a test that compares his files,
     and BEFORE it asked for the lease macro-recorder: that is no fault of the recorder, so such a file is not compared."""
     return os.path.basename(path).startswith('Mantra Workflow - ')
+
+# --- his player (v76) ---
+DIR = os.path.expanduser('~/.mantra_macro')
+
+def _door(path, body=None):
+    import json, urllib.error, urllib.request
+    r = urllib.request.Request('http://127.0.0.1:8829' + path, None if body is None else json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    try: return json.load(urllib.request.urlopen(r, timeout=8))
+    except urllib.error.HTTPError as e: return json.loads(e.read() or b'{}')
+
+def player():
+    """what stands in his player (a macro, an unsaved row of the recorded list, or nothing), and KEYPAD. Asked before the first step of a live test."""
+    import json
+    s, u = json.load(open(DIR + '/settings.json', encoding='utf-8')), _door('/ui')          # 'Untitled Macro N' is the app's own offer, not a name he gave
+    return {'macro': s.get('current'), 'row': s.get('historyRow'), 'name': '' if u['name'].startswith('Untitled Macro ') else u['name'], 'keypad_alone': u['keypad_alone'], 'keypad_keys': u['keypad_keys']}
+
+def put_back(was):
+    """puts that back, an EMPTY player too, and returns what is still different ({} = all back)"""
+    now = player()
+    if (now['macro'], now['row']) != (was['macro'], was['row']) or now['name'] != was['name']:
+        if was['macro']: _door('/ui/library-open', {'macro': was['macro']})
+        elif was['row']: _door('/history/open', {'id': was['row']})
+        else: _door('/ui/new', {})
+    end = time.time() + 4
+    while (now := player()) != was and time.time() < end: time.sleep(0.2)
+    return {k: (was[k], now[k]) for k in was if was[k] != now[k]}

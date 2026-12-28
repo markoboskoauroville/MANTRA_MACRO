@@ -59,7 +59,7 @@ class Bench:
         slots = json.loads(self.was or b'{}')
         self.free = [k for k in ('7', '8', '5') if k not in slots]
         if self.free != ['7', '8', '5']: sys.exit('FAIL  the keys 7, 8, 5 are not free: the test would touch his macros')
-        self.shown = call('/ui').get('shown_macro')               # a macro that ran becomes the player's: his is loaded again after
+        import hands; self.shown = hands.player()               # a macro that ran becomes the player's: his is loaded again after
         self.sh = f'/tmp/mr_v60_{self.id}.sh'                     # Run starts an executable file, it is no shell
         open(self.sh, 'w').write(f'#!/bin/sh\necho line >> {self.out}\n'); os.chmod(self.sh, 0o755)
         for n in (self.a, self.b):
@@ -76,7 +76,7 @@ class Bench:
         macro('quick', 'list')                                   # the app reads the file again
         for f in (self.out, self.sh):
             if os.path.exists(f): os.remove(f)
-        if self.shown and call('/ui').get('shown_macro') != self.shown: call('/ui/load', {'macro': self.shown})
+        import hands; left = hands.put_back(self.shown); check(not left, f'his player is as before, an empty one too {left or self.shown}')      # v76
 
 def signs():
     ui = call('/ui')

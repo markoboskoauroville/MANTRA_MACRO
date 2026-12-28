@@ -64,10 +64,11 @@
 // v74 (27.12.2026): the guard's marker file ~/.mantra_macro/lock_held is written before the key filter starts, and removed when it cannot start.
 // v75 (28.12.2026): a macro started inside the app (Play, quick keys, KEYPAD, hotkeys, Library) stops before its next action when another app,
 // window or page came in front, or the target moved: the check of `macro run|do` (MACRO_SKILLS/tools/where.py), called by the app (Where.swift).
+// v76 (28.12.2026): the input lock lets the key-up of a key through that was down before it came on, so a hotkey starts its macro at every press.
 import AppKit
 import SwiftUI
 
-let VERSION = 75
+let VERSION = 76
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

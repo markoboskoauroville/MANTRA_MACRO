@@ -100,6 +100,21 @@ private final class CapText: NSView {
     }
 }
 
+/// v76: the keys whose DOWN went through to the Mac before the lock (or while it let his hands pass). Their UP goes through too, once: an up
+/// that is swallowed leaves the key "down" in macOS's session state, and the next press of a hot key is then given to nobody (measured 28.12.2026).
+struct HeldKeys {
+    private(set) var codes: Set<Int> = []
+    /// what macOS says is down right now, his keys and posted ones
+    static func now() -> Set<Int> { Set((0..<128).filter { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }) }
+    init(_ codes: Set<Int> = []) { self.codes = codes }
+    /// an event that reaches the Mac
+    mutating func passed(_ type: CGEventType, _ code: Int) {
+        if type == .keyDown { codes.insert(code) } else if type == .keyUp { codes.remove(code) }
+    }
+    /// an event the lock would swallow: true = it is the release of such a key (for a modifier that is a flagsChanged), let it go
+    mutating func releases(_ type: CGEventType, _ code: Int) -> Bool { type != .keyDown && codes.remove(code) != nil }
+}
+
 final class InputLock {
     static let shared = InputLock()
     static let ORANGE = NSColor(srgbRed: 0xE8 / 255, green: 0xA3 / 255, blue: 0x3D / 255, alpha: 1)
@@ -119,6 +134,7 @@ final class InputLock {
                           var suspendedUntil = Date.distantPast, bars: [CGRect] = [], stopCode: Int?, marked = 0.0 }
     private var view = View()
     private let viewLock = NSLock()
+    private var held = HeldKeys()                    // v76, under viewLock
     private lazy var tap = TapGuard("macro guard", types: [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown,
                                                            .rightMouseUp, .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged,
                                                            .scrollWheel, .keyDown, .keyUp, .flagsChanged],
@@ -862,7 +878,12 @@ final class InputLock {
         try? FileManager.default.removeItem(atPath: path)
         return false
     }
-    private func installTap() -> Bool { tap.stop(); return tap.start() }
+    private func installTap() -> Bool {
+        tap.stop()
+        let down = HeldKeys.now()                        // v76: the hotkey that started this run is still down
+        viewLock.lock(); held = HeldKeys(down); viewLock.unlock()
+        return tap.start()
+    }
     private func removeTap() { tap.stop() }
 
     /// main thread: what the tap decides from
@@ -876,6 +897,15 @@ final class InputLock {
 
     /// true swallows the event. On the tap's own thread: only `view` and the key book are touched here.
     private func filter(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        let swallow = decide(type, e)
+        guard type == .keyDown || type == .keyUp || type == .flagsChanged, e.getIntegerValueField(.eventSourceUserData) != MACRO_MARK else { return swallow }
+        let code = Int(e.getIntegerValueField(.keyboardEventKeycode))
+        viewLock.lock(); defer { viewLock.unlock() }
+        if swallow { return !held.releases(type, code) }
+        held.passed(type, code)
+        return false
+    }
+    private func decide(_ type: CGEventType, _ e: CGEvent) -> Bool {
         viewLock.lock(); let v = view; viewLock.unlock()
         guard v.on, !v.emergency else { return false }
         let marked = e.getIntegerValueField(.eventSourceUserData) == MACRO_MARK
