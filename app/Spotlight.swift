@@ -111,6 +111,13 @@ final class Spotlight {
 
     var readyAt: Date { lk.lock(); defer { lk.unlock() }; return _readyAt }
     var isOn: Bool { lk.lock(); defer { lk.unlock() }; return _active }
+    /// v77: a holder without the lock's bar draws the dark itself (TakeOver's veil): what is worked on is kept as `hole`, no panel is shown.
+    /// It ends with the lock that asked for it.
+    private var _keeps = false
+    private var keeps: Bool { lk.lock(); defer { lk.unlock() }; return _keeps }
+    func keepTarget(_ on: Bool) { lk.lock(); _keeps = on; lk.unlock(); if !active { hole = nil } }
+    /// is the target of an action wanted (any thread)
+    var follows: Bool { lk.lock(); defer { lk.unlock() }; return _active || _keeps }
     private func setState(_ on: Bool, ready: Date) { lk.lock(); _active = on; _readyAt = ready; lk.unlock() }
 
     // MARK: on and off (main thread)
@@ -139,6 +146,7 @@ final class Spotlight {
     func end(fast: Bool = false, then: (() -> Void)? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
         standaloneEnd?.cancel(); standaloneEnd = nil
+        keepTarget(false)
         guard active else { then?(); return }
         active = false; standalone = false
         setState(false, ready: .distantPast)
@@ -244,8 +252,9 @@ final class Spotlight {
     /// glide the hole to a rect (global, top-left origin), padded a little
     func moveTo(_ r: CGRect, animated: Bool = true) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard active, r.width > 0, r.height > 0 else { return }
+        guard active || keeps, r.width > 0, r.height > 0 else { return }
         let target = r.insetBy(dx: -8, dy: -8)
+        if !active { hole = target; return }
         anim?.invalidate(); anim = nil
         guard animated, let from = hole else { hole = target; place(target); return }
         let t0 = Date()
@@ -271,7 +280,7 @@ final class Spotlight {
     }
     /// the hole goes to this rect before the action; returns after the glide (and after the notice time)
     func focusSync(_ r: CGRect) {
-        guard isOn, r.width >= 1, r.height >= 1 else { return }
+        guard follows, r.width >= 1, r.height >= 1 else { return }
         if Thread.isMainThread { moveTo(r); return }
         DispatchQueue.main.async { self.moveTo(r) }      // the hole shows the target during the notice time already
         Thread.sleep(forTimeInterval: Spotlight.MOVE + 0.03)
@@ -279,7 +288,7 @@ final class Spotlight {
     }
     /// a click at a point: the hole goes to the element under it (its own AX frame), else a small box round the point
     func focusPoint(_ p: CGPoint) {
-        guard isOn else { return }
+        guard follows else { return }
         var r = CGRect(x: p.x - 60, y: p.y - 24, width: 120, height: 48)
         var hit: AXUIElement?
         if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success, let h = hit,
@@ -327,18 +336,18 @@ final class Spotlight {
             if InputLock.shared.state == .on && InputLock.shared.tutorial {      // v55: a tutorial hold is never darkened
                 return ["ok": false, "error": "tutorial look: no spotlight, the red ring is on"]
             }
-            if !self.active {
+            if !self.active && !self.keeps {
                 if !(j["start"] as? Bool ?? true) { return ["ok": false, "error": "the spotlight is off (no guarded run now)"] }
                 let lockText: String = InputLock.shared.state == .on ? ((InputLock.shared.status()["text"] as? String) ?? "") : ""
                 self.begin(caption ?? lockText, standalone: InputLock.shared.state != .on)
-            } else if let c = caption { self.setCaption(c) }
+            } else if self.active, let c = caption { self.setCaption(c) }
             if self.standalone {
                 self.standaloneEnd?.cancel()
                 let w = DispatchWorkItem { [weak self] in if self?.standalone == true { self?.end() } }
                 self.standaloneEnd = w
                 DispatchQueue.main.asyncAfter(deadline: .now() + secs, execute: w)
             }
-            if est != nil || stepText != nil { self.setEstimate(est, step: stepText) }
+            if self.active && (est != nil || stepText != nil) { self.setEstimate(est, step: stepText) }
             if let r = rect { self.moveTo(r) }
             var o = self.status(); o["ok"] = true; o["target"] = what
             return o

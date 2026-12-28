@@ -48,7 +48,7 @@ one lease never renewed, 300 s ceiling. The lock never engages on the lock scree
 Exit codes: 7 WHERE: another place than expected, stopped; 0 held / given back / done; 130 ABORTED (Marko took over: TAKE OVER, Escape, the Mac is his until he gives it
 back); 3 no guard (Macro Recorder not running, no Accessibility); 4 still queued behind another holder after 180 s.
 Messages on stderr say which: "guard: held", "guard: queued behind X (position N)", "guard: released", "guard: ABORTED".
-Env: GUARD_OWNER (who holds it; default the Claude Code process above), GUARD=0 runs the command unguarded.
+Env: GUARD_BAR=0 (v77) no bar at the bottom, for a holder that itself shows him how to stop (TakeOver's plate); GUARD_OWNER (who holds it; default the Claude Code process above), GUARD=0 runs the command unguarded.
 
 Python:  sys.path.insert(0, os.path.expanduser('~/Developer/MANTRA_MACRO/tools')); import guard
          with guard.held("WhatsApp draft"):  ...      # renews itself while the block runs; raises guard.Overridden on TAKE OVER
@@ -348,6 +348,8 @@ def begin(what, seconds=60, restore=True, own=None, quiet=False, idle=None, plac
     # and then you start action"). Default on; GUARD_DIM=0 / --no-dim only for very short invisible jobs. GUARD_ESTIMATE=N
     # (--estimate N): the corner clock counts down from N s (default: the lock's own seconds).
     body['dim'] = os.environ.get('GUARD_DIM', '1') != '0'
+    if os.environ.get('GUARD_BAR') == '0':                   # v77: no bar at the bottom: the holder shows its own words (TakeOver)
+        body['bar'] = False
     tutorial = os.environ.get('GUARD_TUTORIAL') == '1'       # v55: no dark, the red ring round the pointer (CursorRing.swift)
     if tutorial:
         body.update(tutorial=True, dim=False)                # an app before v55 then shows the bar alone, never the dark

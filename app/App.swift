@@ -65,10 +65,11 @@
 // v75 (28.12.2026): a macro started inside the app (Play, quick keys, KEYPAD, hotkeys, Library) stops before its next action when another app,
 // window or page came in front, or the target moved: the check of `macro run|do` (MACRO_SKILLS/tools/where.py), called by the app (Where.swift).
 // v76 (28.12.2026): the input lock lets the key-up of a key through that was down before it came on, so a hotkey starts its macro at every press.
+// v77 (28.12.2026): a lock may be asked for without its bar ({bar: false}, GUARD_BAR=0): TakeOver shows its own plate and dark.
 import AppKit
 import SwiftUI
 
-let VERSION = 76
+let VERSION = 77
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 

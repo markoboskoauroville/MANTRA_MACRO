@@ -98,7 +98,7 @@ enum AXApi {
     }
     static func pidOf(_ e: AXUIElement) -> pid_t { var p: pid_t = 0; AXUIElementGetPid(e, &p); return p }
     /// v51: while the spotlight is on (a guarded run), its hole glides to the element before anything is done to it
-    static func spot(_ e: AXUIElement) { if Spotlight.shared.isOn, let f = frame(e) { Spotlight.shared.focusSync(f) } }
+    static func spot(_ e: AXUIElement) { if Spotlight.shared.follows, let f = frame(e) { Spotlight.shared.focusSync(f) } }
 
     /// any AX value as JSON
     static func jsonValue(_ v: AnyObject?, _ depth: Int = 0) -> Any {

@@ -157,6 +157,7 @@ final class InputLock {
     // while it beats (POST /beat): no beat for `beat` seconds = the holder hangs, the lock lifts (the watchdog).
     private var passKeys = false { didSet { publish() } }
     private var plainBar = false, noBlob = false
+    private var noBar = false                        // v77: the holder shows its own words and its own way to stop (TakeOver's plate)
     private var escHold: TimeInterval = 0            // v46: 0 = Escape held does nothing (default)
     private var beatEvery: TimeInterval = 0
     private var lastBeat = Date()
@@ -167,7 +168,7 @@ final class InputLock {
     var isPaused: Bool { pausedAt != nil }
     /// v46: escHold 0 = Escape does nothing (the default: Marko, 5.12.2026, "without me ever stopping it"); only a holder that
     /// asks for it (esc_hold, Talk Mode's own mode) gets Escape-held-to-end back. maxHold: the holder's own watchdog (<= 300 s).
-    struct Options { var passKeys = false; var plainBar = false; var noBlob = false; var escHold: TimeInterval = 0; var beat: TimeInterval = 0
+    struct Options { var passKeys = false; var plainBar = false; var noBar = false; var noBlob = false; var escHold: TimeInterval = 0; var beat: TimeInterval = 0
                      var idle: TimeInterval = InputLock.LEASE_IDLE; var placeFront = false; var maxHold: TimeInterval = 0
                      var dim = true; var tutorial = false; var estimate: TimeInterval = 0 }      // v51: the spotlight (Spotlight.swift) and its clock
     // v51: the spotlight. dimThis: this lock darkens the screens (Claude's holders and runs; not Marko's own MACRO runs, not
@@ -388,7 +389,7 @@ final class InputLock {
         }
         queue.removeAll { $0.owner == o }
         owner = o; ownerDepth = 1; ownerPid = pid; ownerPids = pid > 0 ? [pid] : []; restoreAfter = restore
-        passKeys = options.passKeys; plainBar = options.plainBar; noBlob = options.noBlob
+        passKeys = options.passKeys; plainBar = options.plainBar; noBar = options.noBar; noBlob = options.noBlob
         escHold = options.escHold > 0 ? max(1, min(5, options.escHold)) : 0      // v46: 0 = Escape never ends it
         beatEvery = max(0, min(60, options.beat)); lastBeat = Date(); ended = ""
         GuardBook.shared.placeFront = options.placeFront
@@ -498,10 +499,11 @@ final class InputLock {
         GuardBook.shared.begin(lastText)
         if let a = macroApp, !a.isTerminated { a.activate() }
         macroApp = nil
+        Spotlight.shared.keepTarget(noBar)
         if dimThis && who == "CLAUDE" { Spotlight.shared.begin(lastText); if estimateSecs > 0 { Spotlight.shared.setEstimateFromStart(estimateSecs) } }
         bars.forEach { $0.text.text = barText() }
     }
-    private func resetOptions() { passKeys = false; plainBar = false; noBlob = false; escHold = 0; beatEvery = 0; dimThis = true; tutorial = false; estimateSecs = 0 }
+    private func resetOptions() { passKeys = false; plainBar = false; noBar = false; noBlob = false; escHold = 0; beatEvery = 0; dimThis = true; tutorial = false; estimateSecs = 0 }
     /// v46: ⌃⌥⌘Esc held down right now, read from the hardware key state (left or right modifiers)
     static func chordDown() -> Bool {
         let k = { (c: CGKeyCode) in CGEventSource.keyState(.hidSystemState, key: c) }
@@ -579,8 +581,8 @@ final class InputLock {
                                 "giving_back": GuardBook.shared.finishing, "ended": ended, "paused": PauseGate.shared.paused,
                                 "looks": ["spotlight", "tutorial", "plain"], "ring": CursorRing.shared.status()]
         if state == .on { o["look"] = tutorial ? "tutorial" : Spotlight.shared.active ? "spotlight" : "plain" }      // v55
-        if state == .on && (passKeys || plainBar || noBlob || beatEvery > 0) {
-            o["options"] = ["keys": passKeys ? "pass" : "swallow", "plain_bar": plainBar, "blob": !noBlob, "esc_hold": escHold, "beat": beatEvery]
+        if state == .on && (passKeys || plainBar || noBar || noBlob || beatEvery > 0) {
+            o["options"] = ["keys": passKeys ? "pass" : "swallow", "plain_bar": plainBar, "bar": !noBar, "blob": !noBlob, "esc_hold": escHold, "beat": beatEvery]
         }
         if state == .on { o["buffered_keys"] = GuardBook.shared.keyCount; o["noted_clicks"] = GuardBook.shared.clickCount; o["front_app"] = GuardBook.shared.frontName
                           o["his_app"] = GuardBook.shared.frontName; o["bar"] = barsOnScreen(); o["pids"] = ownerPids.map { Int($0) } }
@@ -650,6 +652,7 @@ final class InputLock {
         emergency = false
         GuardBook.shared.begin(text)                     // v27: where Marko is now, to give it back
         showBars()
+        Spotlight.shared.keepTarget(noBar)               // v77
         state = .on
         // v51: the spotlight: the screens go dark (0.4 s), the first action waits 2 s more (readyAt)
         if dimThis && who == "CLAUDE" && pausedAt == nil {
@@ -809,6 +812,7 @@ final class InputLock {
 
     private func showBars() {
         closeBars()
+        if noBar { return }                              // v77: ⌃⌥⌘Esc, release-all and the watchdog do not need it
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
         for s in NSScreen.screens {
             let f = NSRect(x: s.frame.minX, y: s.visibleFrame.minY, width: s.frame.width, height: InputLock.BAR_H)   // v26: bottom of the screen, just above the Dock
@@ -955,9 +959,10 @@ final class InputLock {
 
 /// GET /status, POST /lock {text, seconds}, /unlock, /through {ms}, /request {text}. Loopback only.
 /// v28: POST /lock also takes {keys: "pass", plain_bar: true, blob: false, esc_hold: 2, beat: 5}; POST /beat {owner}.
+/// v77: {bar: false} draws no bar; what is clicked is then told in GET /spotlight ("hole") also without the dark.
 final class LockServer {
     static let shared = LockServer()
-    static let PORT: UInt16 = 8829
+    static var PORT: UInt16 = 8829           // v77: only tests/LockHost.swift sets another, beside the installed app
     private var listener: NWListener?
 
     func start() {
@@ -1036,6 +1041,7 @@ final class LockServer {
                 var op = InputLock.Options()
                 op.passKeys = (j["keys"] as? String) == "pass"
                 op.plainBar = j["plain_bar"] as? Bool ?? false
+                op.noBar = (j["bar"] as? Bool) == false
                 op.noBlob = (j["blob"] as? Bool) == false
                 op.escHold = (j["esc_hold"] as? Double) ?? Double(j["esc_hold"] as? Int ?? 0)        // v46: no esc_hold = Escape does nothing
                 op.maxHold = (j["max_hold"] as? Double) ?? Double(j["max_hold"] as? Int ?? 0)        // v46: the holder's own watchdog, <= 300 s

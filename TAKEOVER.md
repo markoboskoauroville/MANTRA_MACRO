@@ -443,3 +443,14 @@ Objective-C exception. No crash report was written because ReportCrash could not
 (infinite or NaN = null); AXApi.frame returns nil for a frame that is not finite, so the element comes without "frame".
 Tests: tests/JSONSafeTests.swift (workflow), `python3 tests/test_ax_infinite.py [--app "<app>"]` (live, macro-recorder lease).
 Installed 23.12.2026 by hand from the release; v56 kept in ~/Backups/MACRO_RECORDER_v56_2026-12-23. Live: own window 3 of 3, Mac Cleaner v3 System Junk list (18 GB, 219 elements) 3 of 3, same pid. On a very busy Mac (load 120) a tree can stop at its 10 s limit and says "truncated".
+
+## v77, 28.12.2026: a lock without its bar (queue TK9)
+Marko, 28.12.2026: during a take only the text in the middle, the whole screen 50 % dark. TakeOver draws both (TAKEOVER_PRIVATE mark.py).
+- POST /lock {bar: false}, or GUARD_BAR=0 for tools/guard.py: no bar on any display. Without it nothing changes. It belongs to that one lock.
+- Ways to stop it then: ⌃⌥⌘Esc, `macro release-all`, the watchdog, a locked screen. The bar's HOLD 3 s button is gone with the bar, so only a holder
+  that itself shows him how to stop may ask for this.
+- Such a lock keeps what is clicked or named (AXApi.spot, focusPoint, POST /spotlight) as `hole` in GET /spotlight, with `active` false and no dark
+  panel (Spotlight.keepTarget). A click then waits 0.28 s so the holder can show it. A lock with a bar and --no-dim keeps no target, as before.
+- Tests: `~/.pyenv/versions/3.10.14/bin/python3 tests/test_no_bar.py` (6 tests, about 16 s). tests/lockhost.py runs the lock alone on port 8899 with
+  a home of its own, beside the installed app: use it for any test of the lock that must not touch the running one.
+- NOT tested: the keys by his hand, the chord read from the key state (1 s), PAUSE and RESUME without a bar, the screen locked during such a lock.
