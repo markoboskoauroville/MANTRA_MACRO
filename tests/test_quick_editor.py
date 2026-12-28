@@ -4,6 +4,7 @@ in the editor, unlocked; one line is changed there and saved; the key runs the c
 the list: the key's own copy opens, the edit is in quick.json at once and the key runs it. His keys, his player and the LOCK are put back.
   python3 tests/test_quick_editor.py [picture.png]      (lease macro-recorder; no real key, no click, no focus; about 10 s)"""
 import json, os, subprocess, sys, time, urllib.error, urllib.request, uuid
+import hands
 D = os.path.expanduser("~/.mantra_macro"); Q = D + "/quick.json"; tag = uuid.uuid4().hex[:6]
 NAME = "zz quick editor " + tag; FILE = f"{D}/macros/{NAME}.ahk"; OUT = f"/tmp/mr_quick_{tag}.txt"
 bad = 0
@@ -29,7 +30,7 @@ def change(old, new):          # line 1 is "n := <digit>": the digit is taken ou
 
 s = call("/ui/quick")
 if len(s.get("slots", [])) != 16: print(f"FAIL the app has no /ui/quick: {s}"); sys.exit(1)
-ui = call("/ui"); t0 = call("/ui/text"); row = json.load(open(D + "/settings.json")).get("historyRow")
+ui = call("/ui"); t0 = call("/ui/text"); was = hands.keep()
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
 if call("/status").get("state") == "on": sys.exit("STOPPED: the input lock is held")
 empty = [k["key"] for k in s["slots"] if k["empty"]]
@@ -58,8 +59,7 @@ try:
     n = ran(); ok(n == 2, f"the key runs the changed copy: {n} lines")
 finally:
     call("/ui/reset", {})
-    if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
-    elif row: call("/history/open", {"id": row})
+    left = hands.put_back(was); ok(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     call("/ui/lock", {"on": t0.get("locked", False)}); call("/ui/reset", {})
     q = json.load(open(Q)) if os.path.exists(Q) else {}
     if q.get(KEY, {}).get("name") == NAME: del q[KEY]; open(Q + ".t", "w").write(json.dumps(q, indent=2)); os.replace(Q + ".t", Q); macro("list")

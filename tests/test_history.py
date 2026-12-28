@@ -27,7 +27,7 @@ def rows(): return {r["id"]: r for r in call("/history").get("rows", [])}
 def pid(): return subprocess.run(["pgrep", "-x", "MacroRecorder"], capture_output=True, text=True).stdout.strip()
 
 if call("/history").get("ok") is not True: print("FAIL  the app has no /history"); sys.exit(1)
-ui = call("/ui"); was = ui["visible"]; shown = ui["shown_macro"]
+ui = call("/ui"); was = ui["visible"]
 if ui["unsaved"] or ui.get("recording") or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
 import hands; hands.hold("history")          # no other session's guard between two keys
 if ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled(): sys.exit("STOPPED: a password field is open")
@@ -45,6 +45,7 @@ if not ready.wait(5): sys.exit("STOPPED: no event tap for this test")
 if not until(lambda: Q.CGEventSourceSecondsSinceLastEventType(0, Q.kCGAnyInputEventType) > 4, 120): sys.exit("STOPPED: he is at the Mac")
 
 keep = {f: open(f, "rb").read() if os.path.exists(f) else None for f in (D + "/last.ahk", D + "/last.json")}
+his = hands.keep()
 before, raws = rows(), set(os.listdir(D + "/recordings")); row = None; now = {}; tag = uuid.uuid4().hex[:6]; NAME = "zz history " + tag; out = f"/tmp/mr_history_{tag}.txt"
 try:
     r = call("/ui/record", {"on": True}); ok(r.get("recording") is True, f"recording: {r}")
@@ -86,7 +87,7 @@ try:
 finally:
     if call("/ui")["recording"]: row = call("/ui/record", {"on": False}).get("history_row") or row
     if row and row in rows(): call("/history/delete", {"id": row})
-    if shown: call("/ui/load", {"macro": shown})
+    left = hands.put_back(his); ok(not left, f"his player and KEYPAD are as before, an empty player too {left or his}")
     if row and row in now and now[row]["macro"].startswith("Untitled Macro ") and os.path.exists(f"{D}/macros/{now[row]['macro']}.ahk"): os.remove(f"{D}/macros/{now[row]['macro']}.ahk")
     m = f"{D}/macros/{NAME}.ahk"
     s = json.load(open(D + "/settings.json")); 

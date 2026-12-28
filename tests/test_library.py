@@ -22,8 +22,9 @@ def shot(end):
 ui = call("/ui")
 if "name_box" not in ui: print("FAIL the app has no name box"); sys.exit(1)
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
-row = json.load(open(D + "/settings.json")).get("historyRow"); locked = call("/ui/text")["locked"]; before = files()
+locked = call("/ui/text")["locked"]; before = files()
 slots = json.load(open(D + "/settings.json")).get("slots")
+was = hands.keep()
 if not ui["visible"]: call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.8)
 try:
     call("/ui/lock", {"on": False})
@@ -41,8 +42,7 @@ try:
     ok(len({c["mid"] for c in top}) == 1 and all(abs(b["x"] - a["x"] - a["w"] - 8) < 0.6 for a, b in zip(top, top[1:])), "name, Play, Record, Stop, New macro: one middle line, gaps of 8"); shot(".macro.png")
 finally:
     call("/ui/reset", {})
-    if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
-    elif row: call("/history/open", {"id": row})
+    left = hands.put_back(was); ok(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     call("/ui/lock", {"on": locked})
     for n in (A, B):
         if os.path.exists(path(n)): os.remove(path(n))

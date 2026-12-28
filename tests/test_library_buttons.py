@@ -37,8 +37,9 @@ if "rows" not in call("/ui/library"): print("FAIL the app has no Library buttons
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
 hands.hold("library buttons")          # no other session's guard between two keys
 if ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled(): sys.exit("STOPPED: a password field is open")
-hrow, locked, before = settings("historyRow"), call("/ui/text")["locked"], files()
+locked, before = call("/ui/text")["locked"], files()
 keep = {k: settings(k) for k in ("triggers", "slots", "autorun", "keys")}
+was = hands.keep()
 if not ui["visible"]: call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.8)
 try:
     for n, t in ((A, "Sleep 6000\n"), (B, "Sleep 2\n"), (C, "Sleep 3\n")): open(path(n), "w").write(t)
@@ -85,8 +86,7 @@ finally:
     for f in glob.glob(f"{D}/trash/zz * {tag}*") + glob.glob(f"{D}/trash/zz three*{tag}*"):
         if os.path.isfile(f): os.remove(f)
     call("/ui/reset", {})
-    if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
-    elif hrow: call("/history/open", {"id": hrow})
+    left = hands.put_back(was); ok(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     call("/ui/lock", {"on": locked}); call("/ui/tab", {"tab": ui["tab"]})
     if not ui["visible"]: call("/ui/close", {})
 ok(files() == before, f"his {len(before)} macros, recordings and rows are byte for byte the same")

@@ -4,6 +4,7 @@ The window is opened by the test on the built-in display, never his; closed agai
 second. His settings, saved place, macro and KEYPAD are compared; when the app ends it is started again.
   python3 tests/test_own_window.py      (lease macro-recorder; about 15 s)"""
 import json, os, subprocess, sys, threading, time
+import hands
 import test_v60 as T
 from test_v60 import call, check, until, D
 ME, DOM, KEY = "Macro Recorder (Mantra)", "community.auroville.macrorecorder", "NSWindow Frame MacroRecorderWindow"
@@ -23,7 +24,7 @@ def alive(what):
 ui = call("/ui")
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"] or call("/status")["lock"] != "off": sys.exit("STOPPED: unsaved changes, a recording, a macro or the input lock: his")
 if ui["visible"]: sys.exit("STOPPED: his window is open; it keeps its place")
-old, his, place = pid(), settings(), saved()
+old, his, place = pid(), settings(), saved(); was = hands.keep()
 try:
     call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.8); u = call("/ui")
     check(u["visible"] and u["display"] == "built-in", f"the test's window is on the built-in display {u['frame']}")
@@ -52,7 +53,7 @@ finally:
     if not until(up, 3):
         subprocess.run(["open", "-g", "-a", T.APP, "--args", "--login"]); until(up, 20); print("      started again, pid", pid())
     call("/ui/close", {})
-    if ui["shown_macro"] and call("/ui")["shown_macro"] != ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
+    left = hands.put_back(was); check(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     call("/ui/tab", {"tab": ui["tab"]}); time.sleep(0.5); u, s = call("/ui"), settings()
     check(s == his and saved() == place, "his settings and the saved place of his window are the same")
     check(all(u[k] == ui[k] for k in ("shown_macro", "keypad_alone", "keypad_keys", "speed", "visible")), f"his macro {u['shown_macro']!r}, KEYPAD and speed too")

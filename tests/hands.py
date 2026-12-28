@@ -43,11 +43,19 @@ def player():
     """what stands in his player (a macro, an unsaved row of the recorded list, or nothing), and KEYPAD. Asked before the first step of a live test."""
     import json
     s, u = json.load(open(DIR + '/settings.json', encoding='utf-8')), _door('/ui')          # 'Untitled Macro N' is the app's own offer, not a name he gave
-    return {'macro': s.get('current'), 'row': s.get('historyRow'), 'name': '' if u['name'].startswith('Untitled Macro ') else u['name'], 'keypad_alone': u['keypad_alone'], 'keypad_keys': u['keypad_keys']}
+    held = s.get('current') or s.get('historyRow')          # their name is theirs; a window not drawn yet reads it empty
+    return {'macro': s.get('current'), 'row': s.get('historyRow'), 'name': '' if held or u['name'].startswith('Untitled Macro ') else u['name'], 'keypad_alone': u['keypad_alone'], 'keypad_keys': u['keypad_keys']}
+
+def keep():
+    """player(), and it is put back when the test ends however it ends, also when its own cleanup fails"""
+    was = player(); atexit.register(put_back, was)
+    return was
 
 def put_back(was):
     """puts that back, an EMPTY player too, and returns what is still different ({} = all back)"""
     now = player()
+    if now['keypad_keys'] != was['keypad_keys']: _door('/ui/keypad-keys', {'keys': was['keypad_keys']})
+    if now['keypad_alone'] != was['keypad_alone']: _door('/ui/keypad-alone', {'on': was['keypad_alone']})
     if (now['macro'], now['row']) != (was['macro'], was['row']) or now['name'] != was['name']:
         if was['macro']: _door('/ui/library-open', {'macro': was['macro']})
         elif was['row']: _door('/history/open', {'id': was['row']})

@@ -5,6 +5,7 @@ stand in the card and in the menu. His KEYPAD, keys, macro and history are put b
   python3 tests/test_menu_icon.py [folder for the pictures of the item]      (lease macro-recorder)"""
 import json, os, subprocess, sys, time
 import Quartz
+import hands
 import test_v60 as T
 from test_v60 import call, check, until, D
 DOTS, ON, OFF, REC = "circle.grid.3x3.fill", "#e9853b", "#a5998a", "red"
@@ -30,7 +31,7 @@ ui = call("/ui")
 if ui["unsaved"] or ui["recording"] or call("/runs")["count"]: sys.exit("STOPPED: unsaved changes, a recording or a running macro: his")
 if call("/status").get("state") == "on" or call("/pause").get("paused"): sys.exit("STOPPED: the input lock is held, or he paused the macros")
 keep = {f: open(f, "rb").read() if os.path.exists(f) else None for f in (D + "/last.ahk", D + "/last.json")}
-his = json.load(open(D + "/settings.json")).get("historyRow")
+was = hands.keep()
 rows = {r["id"] for r in call("/history")["rows"]}; row = made = None
 try:
     call("/ui/keypad-alone", {"on": False}); look("off", OFF, "KEYPAD off")
@@ -52,12 +53,10 @@ finally:
             call("/ui/library/delete", {"name": made, "confirm": True}); t = f"{D}/trash/{made}.ahk"
             if os.path.exists(t): os.remove(t)
         call("/history/delete", {"id": row})
-    if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
-    elif his: call("/history/open", {"id": his})
+    left = hands.put_back(was); check(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     for f, b in keep.items():
         if b is not None: open(f, "wb").write(b)
         elif os.path.exists(f): os.remove(f)
-    call("/ui/keypad-keys", {"keys": ui["keypad_keys"]}); call("/ui/keypad-alone", {"on": ui["keypad_alone"]})
 u = call("/ui")
 check(all(u[k] == ui[k] for k in ("keypad_alone", "keypad_keys", "shown_macro")), "his KEYPAD, keys and macro are as before")
 check({r["id"] for r in call("/history")["rows"]} == rows, "his recorded list is as before")

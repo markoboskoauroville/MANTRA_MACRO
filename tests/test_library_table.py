@@ -10,6 +10,7 @@ import Quartz as Q, hands
 MARK, F19 = 0x7E570072, 80; tag = uuid.uuid4().hex[:6]; OLD = f"zz AAA table {tag}"; KEEP = ("shown_macro", "keypad_alone", "keypad_keys", "speed", "frame", "visible")
 def files(): return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for d in ("macros", "history", "recordings") for f in glob.glob(f"{D}/{d}/*") if os.path.isfile(f) and not hands.theirs(f)}
 def births(): return {f: os.stat(f).st_birthtime for f in glob.glob(D + "/macros/*") if not hands.theirs(f)}
+def saved(): return subprocess.run(["defaults", "read", "community.auroville.macrorecorder", "NSWindow Frame MacroRecorderWindow"], capture_output=True, text=True).stdout.strip()
 def settings(): return json.load(open(D + "/settings.json"))
 def lib(q=""): return call("/ui/library" + q)
 def names(q=""): return [r["name"] for r in lib(q)["rows"]]
@@ -30,8 +31,9 @@ def tail():
 threading.Thread(target=tail, daemon=True).start()
 if not ready.wait(5): sys.exit("STOPPED: no event tap for this test")
 if not until(lambda: Q.CGEventSourceSecondsSinceLastEventType(0, Q.kCGAnyInputEventType) > 4, 120): sys.exit("STOPPED: he is at the Mac")
-before, born, his = files(), births(), settings(); last = {f: open(f, "rb").read() for f in (D + "/last.ahk", D + "/last.json") if os.path.exists(f)}
-new = row = None
+before, born, his, place = files(), births(), settings(), saved(); last = {f: open(f, "rb").read() for f in (D + "/last.ahk", D + "/last.json") if os.path.exists(f)}
+new = row = None; was = hands.keep()
+if not ui["visible"]: KEEP = tuple(k for k in KEEP if k != "frame")          # a hidden window has no frame of its own after the restart: the saved place is compared
 if not ui["visible"]: call("/ui/open", {"focus": False, "display": "built-in"}); time.sleep(0.8)
 try:
     had = set(names()); call("/ui/record", {"on": True}); time.sleep(1.1)
@@ -72,17 +74,18 @@ finally:
     for n in (new, OLD):
         if n and n in names(): call("/ui/library/delete", {"name": n, "confirm": True})
     call("/ui/reset", {})
-    if ui["shown_macro"]: call("/ui/load", {"macro": ui["shown_macro"]})
     call("/ui/tab", {"tab": ui["tab"]})
     for r in call("/history")["rows"]:
         if r["id"] == row or r["name"] == OLD: call("/history/delete", {"id": r["id"]})
     for f in [f"{D}/trash/{n}.ahk" for n in (new, OLD) if n]:
         if os.path.exists(f): os.remove(f)
+    left = hands.put_back(was); check(not left, f"his player and KEYPAD are as before, an empty player too {left or was}")
     for f, b in last.items(): open(f, "wb").write(b)
     if not ui["visible"]: call("/ui/close", {})
 time.sleep(0.5); u, s = call("/ui"), settings(); after = files()
 check(after == before, f"his {len(before)} macros, rows and recordings are byte for byte the same" + "".join("\n      " + f for f in set(before) ^ set(after)))
 check(births() == born, "and their dates")
 check(s == his, "his settings (keys, slots, KEYPAD, AUTO-RUN, sorting) are the same: " + ", ".join(k for k in set(s) | set(his) if s.get(k) != his.get(k)))
-check(all(u[k] == ui[k] for k in KEEP), f"his macro {u['shown_macro']!r}, speed and window {u['frame']} are as before")
+check(saved() == place, f"the saved place of his window is the same: {saved()}")
+check(all(u[k] == ui[k] for k in KEEP), f"his macro {u['shown_macro']!r}, speed and window {u['frame']} are as before" + "".join(f"; {k} {ui[k]!r} -> {u[k]!r}" for k in KEEP if u[k] != ui[k]))
 print("ALL OK" if not T.bad else f"{T.bad} FAILED"); sys.exit(1 if T.bad else 0)
