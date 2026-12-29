@@ -167,6 +167,17 @@ ask = helper("NPW Notice Ask", IDENT) if {"ask", "off"} & set(WHAT) else None
 btn = helper("NPW Notice Test", "community.auroville.npwnoticetest") if "buttons" in WHAT else None
 h = Host()
 n = 0
+
+
+def app_switch(on=None):
+    """the watcher of the installed app: off while this test runs, then as it was (None = app without it, or not running)"""
+    r = subprocess.run(["curl", "-s", "-m", "3", "http://127.0.0.1:8829/notices"] + ([] if on is None else ["-d", json.dumps({"on": on})]), capture_output=True, text=True).stdout
+    return json.loads(r or "{}").get("on")
+
+
+his = app_switch()
+if his:
+    app_switch(False)
 try:
     h.say("on")
     for k in [w for w in WHAT if w != "off"]:
@@ -204,6 +215,8 @@ try:
     check(oct(os.stat(h.log).st_mode)[-3:] == "600", "the log can be read by him only") if n else None
 finally:
     h.p.kill()
+    if his:
+        app_switch(True)
     for _, e in standing():
         close_mine(e)
     subprocess.run(["pkill", "-x", "NoticeHelper"])
