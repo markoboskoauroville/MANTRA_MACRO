@@ -42,14 +42,18 @@ final class NoticeWatch {
     }
 
     private func tick() {
+        let now = Date()                    // before the reading, which takes longer on a busy Mac
         guard let here = Self.standing() else { seen = [:]; left = []; return }          // he has the Notification Center open
-        let now = Date(), all = here.filter { only == nil || $0.text.contains(only!) }
+        let all = here.filter { only == nil || $0.text.contains(only!) }
         let keys = Set(all.map { $0.key })
         seen = seen.filter { keys.contains($0.key) }; left.formIntersection(keys)
         for n in all {
             guard let t = seen[n.key] else { seen[n.key] = now; continue }
-            let age = now.timeIntervalSince(t)
-            if age < Self.LIMIT || left.contains(n.key) { continue }
+            var age = now.timeIntervalSince(t)
+            if age < Self.LIMIT - 0.3 || left.contains(n.key) { continue }
+            // a look some hundredths early waits them out: the next one would be a whole second late
+            age = Date().timeIntervalSince(t)
+            if age < Self.LIMIT { Thread.sleep(forTimeInterval: Self.LIMIT - age); age = Date().timeIntervalSince(t) }
             guard let close = Self.closeAction(n.actions) else {
                 left.insert(n.key); write(n, age, "left: it has no Close"); continue
             }

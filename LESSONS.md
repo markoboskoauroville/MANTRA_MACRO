@@ -496,3 +496,4 @@ coming in front without a window it opens an empty Untitled. Prove the front tit
 the pop-up would have emptied it under his eyes. Look at the place in its other state before acting on what stands there.
 **A plain dispatch timer is stretched when the Mac is busy** (1.01 s became 1.13 s, load 35); `.strict` with a small leeway holds it.
 `NSUserNotificationAlertStyle` = alert in Info.plist is ignored by macOS 15: a new app gets banners. A permission question is a persistent alert.
+**A look that comes some hundredths early costs a whole round:** the age was read after the slow accessibility read, 2.99 s waited for the next look (stood 4.2 s).
