@@ -127,6 +127,7 @@ final class Settings {
     // v45 (Marko, 30.11.2026: "one switch for macro ... auto-run ... it's going to be active"): the macros that are active
     // whenever the app runs. With a key: the key is armed at every start (LOAD by itself). Without a key: it runs once at start.
     var autorun = Set<String>()
+    var noticeWatch = true             // v78: pop-ups that stand over 3 seconds are closed (NoticeWatch.swift)
     var keypadAlone = false            // v60: a keypad key with a macro runs it with no modifier keys
     var keypadRow = false              // v69: which keys KEYPAD takes: false = the numeric block, true = the digits above the letters ("keypadKeys")
     var keypadKeys: String { keypadRow ? "row" : "numpad" }
@@ -159,6 +160,7 @@ final class Settings {
         editorLocked = (j["editorLocked"] as? Bool) ?? false
         autoRecal = (j["autoRecal"] as? Bool) ?? true
         keypadAlone = (j["keypadAlone"] as? Bool) ?? false
+        noticeWatch = (j["noticeWatch"] as? Bool) ?? true
         keypadRow = (j["keypadKeys"] as? String) == "row"
         recordMousePaths = (j["recordMousePaths"] as? Bool) ?? false
         minMouseMovement = (j["minMouseMovement"] as? Double) ?? 5
@@ -209,7 +211,7 @@ final class Settings {
         var j = raw
         j["speed"] = speed; j["clickDelay"] = clickDelay; j["ignoreTravel"] = ignoreTravel
         j["autoSmall"] = autoSmall; j["onTop"] = onTop; j["autoRecal"] = autoRecal; j["keypadAlone"] = keypadAlone; j["keypadKeys"] = keypadKeys
-        j["editorLocked"] = editorLocked
+        j["editorLocked"] = editorLocked; j["noticeWatch"] = noticeWatch
         j["current"] = current ?? NSNull()
         j["recordMousePaths"] = recordMousePaths; j["minMouseMovement"] = minMouseMovement
         j["mouseSensitivity"] = mouseSensitivity; j["combineText"] = combineText; j["minWaitMs"] = minWaitMs

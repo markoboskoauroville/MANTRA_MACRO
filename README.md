@@ -357,6 +357,7 @@ WinMove, WinSnap (Rectangle's halves, thirds, quarters, maximize, center, next/p
 Marko: "the text blob which needs to pop up and if something needs to be said to me while I'm working on computer and you are
 working in the background." A session or worker has something short to say; it appears on his screen without taking his focus.
 
+    macro notices [on|off|status|log [N]]      a notification that stands over 3 seconds is closed (v78); log = what they said
     macro blob "<text>" [--seconds N] [--sticky] [--kind info|done|ask] [--id ID]
     macro blob --clear <id|all>
     curl -s -X POST 127.0.0.1:8829/blob -d '{"text":"...","kind":"done","seconds":8,"id":"x"}'     (GET /blobs: what is up, the last 20 events)

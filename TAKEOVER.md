@@ -3,6 +3,15 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v78 (29.12.2026): a notification pop-up that stands over 3 seconds is closed.** `app/NoticeWatch.swift`, one strict timer (1.01 s) on its own queue, started
+with the app. It reads the process com.apple.notificationcenterui by accessibility: a pop-up is an element whose subrole begins with AXNotificationCenter;
+its words are in `AXAttributedDescription`, the app's bundle id in `AXStackingIdentifier` (a permission question has none). The one thing it does is the
+action whose first line is exactly `Name:Close`. The line in ~/.mantra_macro/notices.jsonl (mode 600) is written before; what cannot be written is not closed.
+When he opens the Notification Center the same elements stand there: the buttons `gear`, `widget-editor-button`, `xmark` beside the list say so, and nothing
+is touched. A closed permission question counts as "no" for that app (System Settings > Notifications turns it on). Switch: `noticeWatch` in settings.json,
+the menu, `macro notices on|off|status|log [N]`, GET and POST /notices {on}. Not covered: a stack that offers only Clear All is left and logged; macOS in another
+language names Close differently. Tests, beside the installed app, no key and no click: `python3 tests/test_notices.py` (60 s), and `open` alone when he is away.
+
 **v75 (28.12.2026): a macro started inside the app is checked too.** Play, quick keys, KEYPAD, hotkeys, Library, recorded rows, triggers: all go through
 `Engine.launchScript`, and there `WhereCheck` (app/Where.swift) starts `MACRO_SKILLS/tools/where.py attend "<name>"`, the same code as `macro run|do`. It gets
 the text, gives it back with a question round every input line, answers them until the pipe ends, and says the stop (run_log.jsonl `error`, `lastError`).

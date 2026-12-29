@@ -1095,6 +1095,11 @@ final class LockServer {
             // v41: the Dashboard (Dashboard.swift): GET /dashboard, /dashboard/log, POST /dashboard/play|pause|stop|stop-all|start|open|close
             case (_, _) where path.hasPrefix("/dashboard"):
                 let r = Dashboard.shared.api(method, path, j); out = r.0; code = r.1
+            // v78: the notification pop-ups (NoticeWatch.swift): GET /notices, POST /notices {on}
+            case ("GET", "/notices"): out = NoticeWatch.shared.status()
+            case ("POST", "/notices"):
+                guard let on = j["on"] as? Bool, let d = NSApp.delegate as? AppDelegate else { out = ["ok": false, "error": "{on: true|false}"]; code = 400; break }
+                d.setNotices(on); out = NoticeWatch.shared.status()
             // v63: the History (History.swift)
             case (_, _) where path == "/history" || path.hasPrefix("/history/"):
                 let r = Engine.shared.historyApi(method, path, j); out = r.0; code = r.1

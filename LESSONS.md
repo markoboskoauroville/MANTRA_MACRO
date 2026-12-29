@@ -489,3 +489,10 @@ Automation permission of its own, so it waited for a dialog nobody saw. Anything
 the press made 3 of 3 work, without it 0 of 4.
 **TextEdit in a live test:** documents may be tabs of one window; typed letters can open its autocorrect panel, which stops it from answering (type digits);
 coming in front without a window it opens an empty Untitled. Prove the front title and the frame, do not wait a guessed second.
+
+## v78: notifications by accessibility (29.12.2026)
+**An element with no title, value or help may still have its words:** list every attribute name before saying "not readable" (AXAttributedDescription here).
+**The same element means two things.** Old notices in the opened Notification Center have the subroles and the Close of a pop-up; a watcher that knows only
+the pop-up would have emptied it under his eyes. Look at the place in its other state before acting on what stands there.
+**A plain dispatch timer is stretched when the Mac is busy** (1.01 s became 1.13 s, load 35); `.strict` with a small leeway holds it.
+`NSUserNotificationAlertStyle` = alert in Info.plist is ignored by macOS 15: a new app gets banners. A permission question is a persistent alert.

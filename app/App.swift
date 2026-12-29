@@ -66,10 +66,12 @@
 // window or page came in front, or the target moved: the check of `macro run|do` (MACRO_SKILLS/tools/where.py), called by the app (Where.swift).
 // v76 (28.12.2026): the input lock lets the key-up of a key through that was down before it came on, so a hotkey starts its macro at every press.
 // v77 (28.12.2026): a lock may be asked for without its bar ({bar: false}, GUARD_BAR=0): TakeOver shows its own plate and dark.
+// v78 (29.12.2026, Marko: "this kind of pop-ups does not survive more than 3 seconds. They need to be closed automatically"): a notification
+// that stands longer than 3 seconds is closed by its own Close, written down before (NoticeWatch.swift; menu, `macro notices`).
 import AppKit
 import SwiftUI
 
-let VERSION = 77
+let VERSION = 78
 let APP_NAME = "Macro Recorder (Mantra)"
 let RELEASES = "https://mantramacrorecorder.pages.dev"     // v7: its own website (an independent release, 31.10.2026)
 
@@ -127,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if NSApp.isHidden { NSApp.unhideWithoutActivation() } }
         BlobCenter.shared.start()
         e.start()
+        NoticeWatch.shared.set(e.settings.noticeWatch)          // v78
         e.startAutoRuns()                        // v45: AUTO-RUN macros without a key run once, 5 s after the start
         _ = Dashboard.shared.launched            // v41: the moment the triggers were armed (the Dashboard's SINCE column)
         e.openWindow = { [weak self] in self?.toggleWindow() }
@@ -177,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         pi.target = self; m.addItem(pi); pauseItem = pi
         let al = NSMenuItem(title: "Keypad alone runs macros", action: #selector(aloneFromMenu), keyEquivalent: "")
         al.target = self; m.addItem(al); aloneItem = al
+        let no = NSMenuItem(title: "Close notifications after 3 seconds", action: #selector(noticesFromMenu), keyEquivalent: "")          // v78
+        no.target = self; m.addItem(no); noticeItem = no; paintNotices()
         m.addItem(.separator())
         m.addItem(withTitle: "Website and donations", action: #selector(siteFromMenu), keyEquivalent: "").target = self
         m.addItem(withTitle: "Quit Macro Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -222,6 +227,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func openDashboard() { DashboardWindow.show() }
     var pauseItem: NSMenuItem?
     var aloneItem: NSMenuItem?
+    var noticeItem: NSMenuItem?
+    @objc func noticesFromMenu() { setNotices(!e.settings.noticeWatch) }
+    /// v78: the one switch: the menu and `macro notices on|off` end here
+    func setNotices(_ on: Bool) {
+        e.settings.noticeWatch = on; e.settings.save(); NoticeWatch.shared.set(on); paintNotices()
+    }
+    private func paintNotices() {
+        let on = e.settings.noticeWatch
+        noticeItem?.state = on ? .on : .off
+        let dot = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: on ? "on" : "off")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [on ? ONC : IDLEC]))
+        dot?.isTemplate = false; noticeItem?.image = dot
+    }
     @objc func aloneFromMenu() { e.setKeypadAlone(!e.settings.keypadAlone) }
     @objc func pauseFromMenu() { if PauseGate.shared.paused { PauseGate.shared.resume(by: "menu") } else { PauseGate.shared.pause(by: "menu") } }
     @objc func recordFromMenu() { e.toggleRecording() }

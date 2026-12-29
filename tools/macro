@@ -47,6 +47,8 @@
 #     ask = amber ("I need you"). Seconds: default 6 to 30 by length; --sticky stays until he clicks it. Same --id replaces or clears it.
 #     Plain English text, no answer expected (a question still goes in the chat). HTTP: POST 127.0.0.1:8829/blob, GET /blobs.
 #     The log is ~/.mantra_macro/blob_log.jsonl. v48 (5.12.2026): NO message when the input lock is released; the bar going away is the only signal.
+#   macro notices [on|off|status|log [N]]   (v78) a notification pop-up that stands over 3 seconds is closed, by its Close only;
+#     log: what the last N closed ones said, and where the log is
 #   macro pause  /  macro resume  /  macro pause-status   (v29, 16.11.2026, for Claude Control) PAUSE stops every macro
 #     BETWEEN steps and starts nothing new (queued calls wait, their timeout does not run while paused); his keys and mouse
 #     are free while paused even under a held lock; RESUME continues exactly where it stopped. pause-status prints
@@ -83,6 +85,24 @@ case "$1" in
     esac
     exit 0 ;;
 esac
+# v78: the notification pop-ups (app/NoticeWatch.swift)
+if [ "$1" = notices ]; then
+  L="$HOME/.mantra_macro/notices.jsonl"
+  case "${2:-status}" in
+    log) echo "log: $L"; [ -f "$L" ] || { echo "nothing closed yet"; exit 0; }
+         exec tail -n "${3:-20}" "$L" ;;
+    on|off) b=$([ "$2" = on ] && echo true || echo false)
+         r=$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d "{\"on\":$b}" http://127.0.0.1:8829/notices) ;;
+    status) r=$(curl -s -m 5 http://127.0.0.1:8829/notices) ;;
+    *) echo "usage: macro notices [on|off|status|log [N]]" >&2; exit 2 ;;
+  esac
+  case "$r" in
+    *'"on":true'*) echo "on: pop-ups over 3 seconds are closed; log: $L"; exit 0 ;;
+    *'"on":false'*) echo "off: pop-ups stay; log: $L"; exit 0 ;;
+    '') echo "Macro Recorder is not running (open it from Applications)" >&2; exit 3 ;;
+    *) echo "error: $r (needs Macro Recorder v78)" >&2; exit 1 ;;
+  esac
+fi
 # v32: the text blob over 127.0.0.1:8829 (answered at once, no inbox)
 if [ "$1" = blob ]; then
   shift
