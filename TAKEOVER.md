@@ -5,7 +5,7 @@ of another session can take a key of the test. The lease macro-recorder is still
 
 **v79 (1.1.2027): a Return typed while the guard holds is never pressed again.** `app/GuardRules.swift` (pure) judges every held key: the first
 Return or Enter with any modifier, ⌃J, ⌃M, or a key that carries a line end as its character ends the replay, as an app switch did before; `held` keys
-go to the clipboard, the Return as a line end. When his app cannot come back, ALL held text goes there (before, the part after an app switch was
+go to the clipboard, the Return as a line end; nothing but line ends = the clipboard stays his. When his app cannot come back, ALL held text goes there (before, the part after an app switch was
 overwritten). Open: before the replay only his APP is checked, not the focused field. Tests: `sh tests/run_guard_tests.sh` (fake keys) and
 `python3 tests/test_guard.py` (installed app, he is away, lease macro-recorder, TakeOver takes the screen: its guard is the one under test).
 

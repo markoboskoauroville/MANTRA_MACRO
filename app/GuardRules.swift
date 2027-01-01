@@ -33,11 +33,13 @@ struct GuardRules {
     /// nothing could be pressed (his app did not come back): all of it
     static func all(_ ks: [GuardKey]) -> String { text(ks.filter { $0.replay || $0.held }) }
 
+    /// nothing but line ends = "": his clipboard is worth more than an empty line
     private static func text(_ ks: [GuardKey]) -> String {
-        ks.map { k in
+        let t = ks.map { k in
             if isReturnKey(k.code, k.flags) { return "\n" }
             return k.flags.contains(.maskCommand) || k.flags.contains(.maskControl) ? "" : k.chars
         }.joined()
+        return t.unicodeScalars.allSatisfy { $0 == "\r" || $0 == "\n" } ? "" : t
     }
 
     /// Return and Enter with any modifier, ⌃J and ⌃M (the same two characters in a terminal)

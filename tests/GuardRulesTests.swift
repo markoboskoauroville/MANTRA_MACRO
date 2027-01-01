@@ -27,6 +27,13 @@ import Foundation
         check(GuardRules.clip(r) == "\nx\ny" && pressed(r) == "a", "two Returns: the lines stay apart", GuardRules.clip(r).debugDescription)
         r = judged([(36, [], "\r")])
         check(pressed(r).isEmpty && !r[0].replay, "a Return alone: nothing is pressed")
+        for (name, k) in ends {
+            let only = judged([k, k]), after = judged([a, k])
+            check(GuardRules.clip(only).isEmpty && GuardRules.all(only).isEmpty, "\(name), nothing else held: his clipboard is left alone", GuardRules.clip(only).debugDescription)
+            check(pressed(after) == "a" && GuardRules.clip(after).isEmpty, "a letter, then \(name): the letter comes back, his clipboard is left alone", GuardRules.clip(after).debugDescription)
+        }
+        r = judged([(36, [], "\r"), x])
+        check(GuardRules.clip(r) == "\nx", "a Return, then a letter: both are on the clipboard", GuardRules.clip(r).debugDescription)
         r = judged([a, (36, [], "\r"), (9, .maskCommand, "v"), (51, [], "\u{7f}")])
         check(r.map { $0.replay } == [true, false, false, false], "cmd V and Backspace after a Return are not pressed either", r.map { $0.replay })
 

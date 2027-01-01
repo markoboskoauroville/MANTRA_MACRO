@@ -401,7 +401,8 @@ not appearing anymore. ... I see you have finished the task and I still cannot u
   to the clipboard; ⌘ shortcuts other than A Z X C V ⌫ ⌦ arrows are never replayed. A holder that retakes within 2 minutes
   gets its own app and field front again.
 - A Return is never pressed again (v79): the first Return or Enter (any modifier), ⌃J or ⌃M ends the replay. What he typed before it
-  comes back in his field; it and everything after go to the clipboard, "(after Return)" in `guard last`. Rules: app/GuardRules.swift.
+  comes back in his field; it and everything after go to the clipboard, "(after Return)" in `guard last`
+  (nothing but line ends held: his clipboard is left alone). Rules: app/GuardRules.swift.
 - Failsafes: Escape held 1 s (TAKE OVER), ⌃⌥⌘Esc (everything released), `guard release-all` (answered off the main thread;
   kills and restarts the app if it does not answer in 2 s), the 90 s watchdog, a stale-lock marker cleared and logged at start.
 - Tests: `sh tests/run_guard_tests.sh` (the key rules, fake keys), `python3 tests/test_guard.py` (installed app, he is away, 45 s),
