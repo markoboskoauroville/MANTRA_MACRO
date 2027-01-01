@@ -1,5 +1,11 @@
 # Macro Recorder: momentary updates
 
+## 1.1.2027: a Return typed while the guard holds is never pressed again (v79)
+From the queue (GUARD4, the strategy worker's order; no words of Marko's).
+
+**Status:** OPEN. Source committed on this Mac, 75 fake-key checks pass; not pushed, not built whole, not installed (v78 runs), live test never run.
+Next command and the order: TAKEOVER.md, "v79, WHERE IT STANDS".
+
 ## 15.12.2026: nothing of ours may hold his keys and clicks (v53)
 > "Any other suspects which can cause this kind of delays and problems you simply need to check the code and fix the bugs with your worker."
 

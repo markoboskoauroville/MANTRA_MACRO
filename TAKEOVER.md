@@ -9,6 +9,16 @@ go to the clipboard, the Return as a line end; nothing but line ends = the clipb
 overwritten). Open: before the replay only his APP is checked, not the focused field. Tests: `sh tests/run_guard_tests.sh` (fake keys) and
 `python3 tests/test_guard.py` (installed app, he is away, lease macro-recorder, TakeOver takes the screen: its guard is the one under test).
 
+**v79, WHERE IT STANDS (1.1.2027, 11:15, queue guard4-a-return-typed):** source only, committed on this Mac. NOT pushed (no network after the crash of the
+desktop session at 10:19), NOT built whole (`build/` holds an app without Info.plist and signature: the icon step failed; do not use it), NOT installed:
+/Applications has v78, which still presses a held Return. The fake-key tests pass (75). `tests/test_guard.py` is rewritten and has never run. Left, in order:
+1. `git push origin main` here and in MANTRA_MANIFEST (modules/input-guard.md says "not yet installed": correct it after step 4).
+2. `dispatch acquire macro-recorder`; `macro status`: lock off, runs empty; no macro running (GET /runs).
+3. `heavy run --name "macro recorder v79 build" --mem 3 -- ./build.sh --no-publish` (builds, signs, installs, restarts the app); `macro status` says 79.
+4. He is away 60 s: `python3 tests/test_guard.py` (45 s), one all-pass run, log saved; then `python3 tests/test_lease.py replay`.
+5. Report the origin/main hashes and the log to S. `tools/release.sh` only after S has accepted the live run.
+Proposed, not built: before the replay compare the focused field with the stored one.
+
 **v78 (29.12.2026): a notification pop-up that stands over 3 seconds is closed.** `app/NoticeWatch.swift`, one strict timer (1.01 s) on its own queue, started
 with the app. It reads the process com.apple.notificationcenterui by accessibility: a pop-up is an element whose subrole begins with AXNotificationCenter;
 its words are in `AXAttributedDescription`, the app's bundle id in `AXStackingIdentifier` (a permission question has none). The one thing it does is the

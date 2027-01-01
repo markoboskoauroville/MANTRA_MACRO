@@ -498,3 +498,11 @@ the pop-up would have emptied it under his eyes. Look at the place in its other 
 `NSUserNotificationAlertStyle` = alert in Info.plist is ignored by macOS 15: a new app gets banners. A permission question is a persistent alert.
 `hdiutil attach` said "Device not configured" once and stopped the release; the same command went through a minute later: run tools/release.sh again.
 **A look that comes some hundredths early costs a whole round:** the age was read after the slow accessibility read, 2.99 s waited for the next look (stood 4.2 s).
+
+## v79: a held Return (1.1.2027)
+**A replayed key is an action, not text.** "His app is in front" does not say the same chat is: a Return pressed again can send. End the replay at the first
+Return and keep the rest together on the clipboard; dropping only the Return would glue two lines into one.
+**TakeOver holds the guard itself,** so a test that takes its own guard cannot run inside it (busy). Let TakeOver's guard be the one under test, and ask
+`his_app` in /status before every posted key: the give-back goes to the app his hands were last in, not to the test's document.
+**WinActivate with a window title fronts the app only,** its front document stays: open a second document of the same app by its path.
+**build.sh needs the desktop session:** without it `iconutil` says "Invalid Iconset" and the bundle stays without Info.plist and signature.
