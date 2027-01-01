@@ -13,6 +13,8 @@
 // ⌘H, ⌘Q, ⌘W, ⌘M) were meant for another app: they are not replayed, they go to the clipboard. The give-back is verified
 // (his app in front after the replay) and written down. With the lease, a holder that comes back after a pause gets ITS app
 // and field front again (refrontHolder), so its next step never lands in Marko's app.
+//
+// v79 (1.1.2027): a Return is never pressed again; from the first one on his keys go to the clipboard (GuardRules.swift).
 import AppKit
 import ApplicationServices
 
@@ -59,9 +61,8 @@ final class HandTracker {
 
 final class GuardBook {
     static let shared = GuardBook()
-    struct Key { let code: CGKeyCode; let flags: CGEventFlags; let chars: String; let replay: Bool; let label: String }
-
-    private var keys: [Key] = []
+    private var keys: [GuardKey] = []
+    private var rules = GuardRules()             // v79: what is pressed again and what the clipboard gets (GuardRules.swift)
     private var clicks: [[String: Any]] = []
     // v53: the tap's thread writes here under the lock; the main thread takes it over in absorb()
     private struct Raw { let code: CGKeyCode; let flags: CGEventFlags; let chars: String }
@@ -77,7 +78,6 @@ final class GuardBook {
     var placeFront = false                       // v34: tests: his place is the app in front now (not his last touch)
     var caller = ""                              // v46: who asked for the lock that is lifting (owner, or "MACRO run: <name>")
     private var source = "front"                 // v34: how his app was chosen: front | last-touch
-    private var switched = false                 // v34: he pressed an app-switch shortcut: what follows was not for his app
     private struct Ctx { let app: NSRunningApplication; let win: AXUIElement?; let el: AXUIElement?; let range: CFTypeRef?; let at: Date }
     private var holders: [String: Ctx] = [:]     // v34: where each holder was working when its lease dropped
     private(set) var finishing = false          // restoring + replaying now: no new lock may start (the queue waits)
@@ -89,7 +89,7 @@ final class GuardBook {
     // MARK: the lock goes on
 
     func begin(_ what: String) {
-        keys = []; clicks = []; startAt = Date(); self.what = what; active = true; switched = false
+        keys = []; clicks = []; startAt = Date(); self.what = what; active = true; rules = GuardRules()
         rawLock.lock(); rawKeys = []; rawClicks = []; listening = true; rawLock.unlock()
         let front = NSWorkspace.shared.frontmostApplication
         app = front; source = "front"
@@ -134,36 +134,8 @@ final class GuardBook {
     /// main thread: what the tap wrote down, judged in order (what is replayed, what it is called)
     private func absorb() {
         rawLock.lock(); let ks = rawKeys, cs = rawClicks; rawKeys = []; rawClicks = []; rawLock.unlock()
-        for k in ks {
-            let code = k.code, f = k.flags, s = k.chars
-            var replay = true
-            if code == 53 { replay = false }                                            // Escape: the way out, never replayed
-            if f.contains(.maskCommand) { replay = [0, 6, 7, 8, 9, 51, 117, 123, 124, 125, 126].contains(Int(code)) }   // ⌘A Z X C V ⌫ ⌦ arrows
-            if f.contains(.maskControl) && (code == 8 || code == 2) { replay = false }  // ⌃C ⌃D would interrupt or close his terminal
-            var label = GuardBook.label(code, f, s)
-            if switched { replay = false; label = "(after switch) " + label }
-            keys.append(Key(code: code, flags: f, chars: s, replay: replay, label: label))
-            if GuardBook.isSwitch(code, f) { switched = true }
-        }
+        for k in ks { keys.append(rules.judge(k.code, k.flags, k.chars)) }
         for c in cs { clicks.append(["x": Int(c.p.x), "y": Int(c.p.y), "button": c.button, "at": c.at.timeIntervalSince(startAt)]) }
-    }
-
-    /// v34: shortcuts that leave his app (switch, hide, quit, close, minimise, Spotlight, Spaces, Mission Control)
-    static func isSwitch(_ code: CGKeyCode, _ f: CGEventFlags) -> Bool {
-        let c = Int(code)
-        if f.contains(.maskCommand) && [48, 50, 49, 4, 12, 13, 46].contains(c) { return true }     // ⌘⇥ ⌘` ⌘Space ⌘H ⌘Q ⌘W ⌘M
-        if f.contains(.maskControl) && [123, 124, 125, 126].contains(c) { return true }          // ⌃← ⌃→ ⌃↓ ⌃↑ (Spaces)
-        return c == 160 || c == 131                                                              // Mission Control, Launchpad
-    }
-
-    static func label(_ code: CGKeyCode, _ f: CGEventFlags, _ s: String) -> String {
-        var m = ""
-        if f.contains(.maskControl) { m += "⌃" }
-        if f.contains(.maskAlternate) { m += "⌥" }
-        if f.contains(.maskCommand) { m += "⌘" }
-        let names: [Int: String] = [36: "⏎", 76: "⏎", 48: "⇥", 51: "⌫", 117: "⌦", 53: "⎋", 123: "←", 124: "→", 125: "↓", 126: "↑", 49: "␣"]
-        if let n = names[Int(code)] { return m + n }
-        return m + (s.isEmpty ? "#\(code)" : (m.isEmpty ? s : s.uppercased()))
     }
 
     // MARK: the lock lifts: give everything back
@@ -181,14 +153,10 @@ final class GuardBook {
         let ks = keys, cs = clicks, what = self.what, src = source
         keys = []; clicks = []
         noteHolder(holder)
-        // keys typed after an app-switch shortcut were meant for another app: the clipboard keeps them
-        let afterSwitch = ks.filter { $0.label.hasPrefix("(after switch)") && !$0.chars.isEmpty && !$0.flags.contains(.maskCommand) && !$0.flags.contains(.maskControl) }
-        var clip = ""
-        if !afterSwitch.isEmpty {
-            clip = afterSwitch.map { [36, 76].contains(Int($0.code)) ? "\n" : $0.chars }.joined()
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(clip, forType: .string)
-        }
-        let clipNote = clip.isEmpty ? "" : "\(afterSwitch.count) keys typed after an app switch are on the clipboard"
+        // keys typed after an app-switch shortcut were meant for another app, keys from a Return on could send: the clipboard keeps them
+        let clip = GuardRules.clip(ks)
+        if !clip.isEmpty { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(clip, forType: .string) }
+        let clipNote = clip.isEmpty ? "" : "\(ks.filter { $0.held }.count) keys typed \(rules.ended == "after switch" ? "after an app switch" : "from a Return on") are on the clipboard"
         guard (restore || !ks.isEmpty), let a = app, !a.isTerminated else {
             report(held, what, reason, ks, cs, into: app?.localizedName ?? "", replayed: false,
                    why: [app == nil ? "nothing was in front" : "", clipNote].filter { !$0.isEmpty }.joined(separator: " · "), source: src, back: nil)
@@ -201,7 +169,7 @@ final class GuardBook {
             guard let s = self else { return }
             if !ok {
                 // never type his keys into the wrong place: the clipboard keeps them
-                let text = ks.filter { $0.replay }.map { $0.chars }.joined()
+                let text = GuardRules.all(ks)
                 if !text.isEmpty { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
                 s.finishing = false
                 s.report(held, what, reason, ks, cs, into: a.localizedName ?? "", replayed: false,
@@ -223,7 +191,7 @@ final class GuardBook {
                 DispatchQueue.main.async {
                     s.finishing = false
                     if front != a.processIdentifier {
-                        let text = todo.map { $0.chars }.joined()
+                        let text = GuardRules.all(ks)
                         if !text.isEmpty { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
                         s.report(held, what, reason, ks, cs, into: a.localizedName ?? "", replayed: false,
                                  why: "another app came in front just before the replay; your text is on the clipboard", source: src, back: false)
@@ -293,7 +261,7 @@ final class GuardBook {
     }
 
     /// His keys, in order, as real key presses (keycode, his modifiers and the exact characters), marked so no lock eats them.
-    static func replay(_ ks: [Key]) {
+    static func replay(_ ks: [GuardKey]) {
         let src = CGEventSource(stateID: .privateState)
         for k in ks {
             guard let d = CGEvent(keyboardEventSource: src, virtualKey: k.code, keyDown: true),
@@ -310,7 +278,7 @@ final class GuardBook {
 
     // MARK: write it down
 
-    private func report(_ held: Double, _ what: String, _ reason: String, _ ks: [Key], _ cs: [[String: Any]], into: String, replayed: Bool, why: String,
+    private func report(_ held: Double, _ what: String, _ reason: String, _ ks: [GuardKey], _ cs: [[String: Any]], into: String, replayed: Bool, why: String,
                         source: String = "front", back: Bool? = nil) {
         let rep = ks.filter { $0.replay }, skipped = ks.filter { !$0.replay }
         let text = rep.map { [36, 76].contains(Int($0.code)) ? "\n" : $0.chars }.joined()

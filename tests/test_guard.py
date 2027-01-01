@@ -1,90 +1,124 @@
 #!/usr/bin/env python3
-"""test_guard.py: the guard end to end (v27, 14.11.2026). Harmless targets only: a NEW iTerm2 window running `cat -u > file`
-(the "user"), a NEW untitled TextEdit document (the "automation"). Nothing is sent anywhere, nothing saved.
+"""test_guard.py: what the input guard gives back, in the installed app (v27, 14.11.2026; rewritten for v79, 1.1.2027).
 
-1 the user's window is in front; 2 the guard is taken; 3 a simulated user types "hello marko 42x" + Backspace + Return as
-unmarked key events (as his hands would) while 4 `macro do` activates TextEdit and types the automation's sentence;
-5 the guard is given back. Pass = the cat file holds exactly the user's line, TextEdit exactly the automation's text,
-iTerm2 is in front again, and `guard last` reports the keys replayed into iTerm2.
+  python3 tests/test_guard.py          only when nobody has touched the Mac for 60 s; about 45 s, three takes
+
+Two scratch TextEdit documents and nothing else: HIS stands in front, TakeOver takes the screen (its guard is the one under test), made-up
+keys are posted as his hands would while `macro do` types into the OTHER document, TakeOver gives back. Before EVERY key: the lock is on and
+the place the guard will give back is TextEdit, else nothing is posted. His clipboard, his app in front and TextEdit are put back.
+Cases: Return ends the replay · ctrl J too · no Return = every key back and the clipboard untouched.
 """
 import json, os, subprocess, sys, tempfile, threading, time
-import Quartz
+import AppKit, Quartz
 
 sys.path.insert(0, os.path.expanduser('~/Developer/MANTRA_MACRO/tools'))
 import guard  # noqa: E402
 
-D = tempfile.mkdtemp(prefix='guardtest-')
-USER_FILE = os.path.join(D, 'user.txt')
-AUTO_TEXT = '1 automation typed this'   # starts with a digit: TextEdit capitalises a first letter
-USER_KEYS = [(4, 'h'), (14, 'e'), (37, 'l'), (37, 'l'), (31, 'o'), (49, ' '), (46, 'm'), (0, 'a'), (15, 'r'), (40, 'k'),
-             (31, 'o'), (49, ' '), (21, '4'), (19, '2'), (7, 'x'), (51, ''), (36, '\r')]
-USER_EXPECT = 'hello marko 42\n'
-OWNER = ('guardtest-%d' % os.getpid(), os.getpid())
+CTRL = Quartz.kCGEventFlagMaskControl
+D4, D2, D1, D7, D8 = (21, '4', 0), (19, '2', 0), (18, '1', 0), (26, '7', 0), (28, '8', 0)      # digits: no capital, no autocorrect panel
+BACK, RET, CTRL_J = (51, '', 0), (36, '\r', 0), (38, '\n', CTRL)
+CASES = {       # the keys · what his document holds · the clipboard (None = as it was) · keys pressed again
+    'return': ([D4, D2, D1, D7, BACK, RET, D8, D8], '421', '\n88', 5),
+    'ctrl-j': ([D4, D2, CTRL_J, D8], '42', '\n8', 2),
+    'no return': ([D4, D2, D1, D7, BACK, D8], '4218', None, 6)}
+AUTO = '1 automation'
+MARK = 'guard test: the clipboard before'
 
 
 def osa(s):
-    return subprocess.run(['osascript', '-e', s], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['osascript', '-e', s], capture_output=True, text=True, timeout=15).stdout.rstrip('\n')
 
 
-def front():
-    return osa('tell application "System Events" to get name of first process whose frontmost is true')
+def until(f, limit):
+    end = time.time() + limit
+    while time.time() < end:
+        if f(): return True
+        time.sleep(0.1)
+    return False
 
 
-def user_types():
-    time.sleep(0.4)
-    for code, ch in USER_KEYS:
-        for down in (True, False):
-            e = Quartz.CGEventCreateKeyboardEvent(None, code, down)
-            if ch:
-                Quartz.CGEventKeyboardSetUnicodeString(e, len(ch), ch)
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
-            time.sleep(0.02)
-        time.sleep(0.05)
+def text(name): return osa(f'tell application "TextEdit" to get text of document "{name}"')
+def front_doc(): return osa('tell application "TextEdit" to get name of front document') if guard.status().get('front_now') == 'TextEdit' else ''
+
+
+def step(case, other):
+    """inside TakeOver: the automation types into the other document, his keys come meanwhile"""
+    def his():
+        for code, ch, flags in CASES[case][0]:
+            s = guard.status()
+            if s.get('lock') != 'on' or s.get('his_app') != 'TextEdit':
+                print('NOT POSTED: lock', s.get('lock'), 'his app', s.get('his_app')); os._exit(5)
+            for down in (True, False):
+                e = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+                if ch: Quartz.CGEventKeyboardSetUnicodeString(e, len(ch), ch)
+                Quartz.CGEventSetFlags(e, flags)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
+                time.sleep(0.02)
+    t = threading.Thread(target=his); t.start()
+    subprocess.run(['open', '-a', 'TextEdit', other])               # by its path: WinActivate would front the app with HIS document
+    if not until(lambda: front_doc() == os.path.basename(other), 5): print('the other document did not come in front'); t.join(); return 6
+    r = subprocess.run(['macro', 'do', f'SendText "{AUTO}"'], capture_output=True, text=True, timeout=30)
+    t.join()
+    print('macro do:', r.returncode, (r.stdout + r.stderr).strip()[-300:])
+    return r.returncode
 
 
 def main():
-    print('scratch', D)
-    osa('tell application "TextEdit" to make new document')
-    osa(f'tell application "iTerm2" to create window with default profile command "/bin/sh -c \'/bin/cat -u > {USER_FILE}\'"')
-    osa('tell application "iTerm2" to activate')
-    time.sleep(1.5)
-    f0 = front()
-    print('front before:', f0)
-    ok = True
+    s, idle = guard.status(), guard.idle_seconds()
+    if s.get('version', 0) < 79 or s.get('lock') != 'off' or s.get('runs'): sys.exit(f"STOPPED: version {s.get('version')}, lock {s.get('lock')}, runs {s.get('runs')}")
+    if idle < 60 or idle == 99.0: sys.exit(f'STOPPED: the Mac was touched {idle} s ago (99.0 = cannot be read)')
+    bad = 0
+
+    def check(ok, what, got=''):
+        nonlocal bad
+        bad += not ok
+        print(('PASS ' if ok else 'FAIL ') + what + ('' if ok else f'  got {got!r}'), flush=True)
+    pb = AppKit.NSPasteboard.generalPasteboard()
+    saved = [[(t, i.dataForType_(t)) for t in i.types()] for i in pb.pasteboardItems() or []]
+    was = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+    ran = subprocess.run(['pgrep', '-x', 'TextEdit'], capture_output=True).returncode == 0
+    tmp, made = tempfile.mkdtemp(prefix='guardtest-'), []
+    print('Macro Recorder', s['version'], '· untouched for', round(idle), 's ·', tmp)
     try:
-        guard.begin('guard test: automation into TextEdit', 30, True, own=OWNER)
-        t = threading.Thread(target=user_types)
-        t.start()
-        env = dict(os.environ, GUARD_OWNER=OWNER[0], GUARD_PID=str(OWNER[1]), MACRO_LINGER='0')
-        r = subprocess.run(['macro', 'do', f'WinActivate "TextEdit"\nSleep 300\nSendText "{AUTO_TEXT}"'], env=env,
-                           capture_output=True, text=True, timeout=60)
-        print('macro do:', (r.stdout + r.stderr).strip())
-        t.join()
-        time.sleep(0.3)
-        print('status while held:', json.dumps({k: v for k, v in guard.status().items() if k in ('lock', 'owner', 'buffered_keys', 'front_app')}))
+        for n, (case, (keys, want, clip, count)) in enumerate(CASES.items()):
+            his, other = f'his-{os.getpid()}-{n}.txt', f'other-{os.getpid()}-{n}.txt'
+            for f in (other, his):
+                open(f'{tmp}/{f}', 'w').close(); made.append(f)
+                subprocess.run(['open', '-a', 'TextEdit', f'{tmp}/{f}'])
+                if not until(lambda: front_doc() == f, 6): sys.exit(f'STOPPED: {f} did not come in front')
+            time.sleep(0.5)
+            pb.clearContents(); pb.setString_forType_(MARK, AppKit.NSPasteboardTypeString)
+            r = subprocess.run(['takeover', 'run', '--who', 'guardtest', '--what', f'Guard test {n + 1} of {len(CASES)}', '--deadline', '20', '--',
+                                sys.executable, os.path.abspath(__file__), 'step', case, f'{tmp}/{other}'], capture_output=True, text=True, timeout=150)
+            check(r.returncode == 0, f'{case}: the take ran', (r.returncode, (r.stdout + r.stderr)[-600:]))
+            if r.returncode: break
+            until(lambda: guard.status().get('lock') == 'off' and not guard.status().get('giving_back'), 5); time.sleep(0.5)
+            last, got = guard.last(), pb.stringForType_(AppKit.NSPasteboardTypeString)
+            check(text(his) == want, f'{case}: his document holds {want!r}', text(his))
+            check(text(other) == AUTO, f'{case}: the other document holds the automation text only', text(other))
+            check(got == (MARK if clip is None else clip), f'{case}: clipboard ' + ('untouched' if clip is None else repr(clip)), got)
+            check(last.get('replayed') == count and last.get('keys') == len(keys), f'{case}: {count} of {len(keys)} keys pressed again', last.get('notice'))
+            held = last.get('not_replayed', [])
+            check(len(held) == len(keys) - count and all(x.startswith('(after Return) ') for x in held), f'{case}: the log names the rest (after Return)', held)
+            check(front_doc() == his, f'{case}: his document is in front again', front_doc())
+            print('     ' + last.get('notice', ''))
     finally:
-        print('end:', guard.end(0, own=OWNER))
-    time.sleep(2.5)
-    f1 = front()
-    user = open(USER_FILE).read() if os.path.exists(USER_FILE) else None
-    if user and user.startswith('claude\n'):
-        user = user[len('claude\n'):]     # iTerm2's default profile sends "claude" at start; not the user's keys
-    auto = osa('tell application "TextEdit" to get text of front document')
-    last = guard.last()
-    print('front after:', f1)
-    print('user file:', repr(user))
-    print('TextEdit :', repr(auto))
-    print('notice   :', last.get('notice'))
-    checks = {'user text exact': user == USER_EXPECT, 'automation text exact': auto == AUTO_TEXT,
-              'front back': f1 == f0, 'replayed count': last.get('replayed') == len(USER_KEYS) - 0}
-    for k, v in checks.items():
-        print(('PASS ' if v else 'FAIL ') + k)
-        ok = ok and v
-    # tidy: the test window and document go away, nothing saved
-    osa('tell application "TextEdit" to close front document saving no')
-    subprocess.run(['pkill', '-f', 'cat -u > ' + USER_FILE])
-    return 0 if ok else 1
+        for f in made: osa(f'tell application "TextEdit" to if exists document "{f}" then close document "{f}" saving no')
+        if not ran and not osa('tell application "TextEdit" to get name of every document'): osa('tell application "TextEdit" to quit')
+        items = []
+        for it in saved:
+            p = AppKit.NSPasteboardItem.alloc().init()
+            for t, d in it:
+                if d is not None: p.setData_forType_(d, t)
+            items.append(p)
+        pb.clearContents()
+        if items: pb.writeObjects_(items)
+        if was and was.localizedName() != 'TextEdit': subprocess.run(['open', '-b', was.bundleIdentifier()] if was.bundleIdentifier() else ['true'])
+        for f in made: os.remove(f'{tmp}/{f}')
+        os.rmdir(tmp)
+    print('ALL PASS' if not bad else f'{bad} FAILED')
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(step(sys.argv[2], sys.argv[3]) if sys.argv[1:2] == ['step'] else main())

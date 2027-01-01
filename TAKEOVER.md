@@ -3,6 +3,12 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v79 (1.1.2027): a Return typed while the guard holds is never pressed again.** `app/GuardRules.swift` (pure) judges every held key: the first
+Return or Enter with any modifier, ⌃J, ⌃M, or a key that carries a line end as its character ends the replay, as an app switch did before; `held` keys
+go to the clipboard, the Return as a line end. When his app cannot come back, ALL held text goes there (before, the part after an app switch was
+overwritten). Open: before the replay only his APP is checked, not the focused field. Tests: `sh tests/run_guard_tests.sh` (fake keys) and
+`python3 tests/test_guard.py` (installed app, he is away, lease macro-recorder, TakeOver takes the screen: its guard is the one under test).
+
 **v78 (29.12.2026): a notification pop-up that stands over 3 seconds is closed.** `app/NoticeWatch.swift`, one strict timer (1.01 s) on its own queue, started
 with the app. It reads the process com.apple.notificationcenterui by accessibility: a pop-up is an element whose subrole begins with AXNotificationCenter;
 its words are in `AXAttributedDescription`, the app's bundle id in `AXStackingIdentifier` (a permission question has none). The one thing it does is the
