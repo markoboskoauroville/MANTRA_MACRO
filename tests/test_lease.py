@@ -259,9 +259,10 @@ def t_replay():
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
             time.sleep(0.02)
         return True
-    ok = all(key(c, ch) for c, ch in ((0, 'a'), (11, 'b'), (8, 'c')))
+    # digits: a typed letter opens TextEdit's autocorrect panel, which stops it from answering (1.1.2027, sampled)
+    ok = all(key(c, ch) for c, ch in ((18, '1'), (19, '2'), (20, '3')))
     ok = ok and key(48, '', Quartz.kCGEventFlagMaskCommand)      # ⌘⇥ (swallowed: the lock is on)
-    ok = ok and all(key(c, ch) for c, ch in ((7, 'x'), (16, 'y'), (6, 'z')))
+    ok = ok and all(key(c, ch) for c, ch in ((26, '7'), (28, '8'), (25, '9')))
     check(ok, 'replay: 7 keys posted while the lock was on')
     call('POST', '/ping', {'owner': 'lease-replay'})
     call('POST', '/unlock', {'owner': 'lease-replay'})
@@ -270,11 +271,11 @@ def t_replay():
     last = call('GET', '/last')
     text = osa('tell application "TextEdit" to get text of front document')
     clip = subprocess.run(['pbpaste'], capture_output=True, text=True).stdout
-    check(text.lower() == 'abc', 'replay: TextEdit got exactly "abc" (TextEdit capitalises the first letter)', repr(text))
+    check(text == '123', 'replay: TextEdit got exactly "123"', repr(text))
     check(last.get('front_app') == 'TextEdit' and last.get('replayed') == 3, 'replay: log says 3 keys into TextEdit', last.get('notice', ''))
-    check(any('⌘⇥' in x for x in last.get('not_replayed', [])) and 'x' not in text, 'replay: ⌘⇥ not replayed',
+    check(any('⌘⇥' in x for x in last.get('not_replayed', [])) and '7' not in text, 'replay: ⌘⇥ not replayed',
           str(last.get('not_replayed')))
-    check(clip == 'xyz', 'replay: the keys after ⌘⇥ are on the clipboard', repr(clip))
+    check(clip == '789', 'replay: the keys after ⌘⇥ are on the clipboard', repr(clip))
     check(last.get('his_app_back') is True, 'replay: his app verified in front after the give-back')
     osa('tell application "TextEdit" to close front document saving no')
     subprocess.run(['pbcopy'], input=saved)
