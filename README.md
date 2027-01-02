@@ -19,6 +19,7 @@ act/press, set, focus, type, menu, window, wait, observe, focused, at), `macro a
 commands AXPress, AXSetValue, AXGetValue, AXMenu, AXType, AXWait, AXWindow. AX first, a click at the element's own frame
 centre second, OCR last; the answer names the route. Every guarded run darkens the screens (the spotlight), waits 2 s, keeps a
 hole on what is worked on and shows ELAPSED / REMAINING in the lower right. Everything: docs/AX_API.md.
+v80: a button in a permission question of macOS may be pressed (logged with its text); password dialogs stay refused.
 
 ## Visual triggers and concurrent runs (v35)
 

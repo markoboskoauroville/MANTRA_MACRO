@@ -3,6 +3,11 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v80 (2.1.2027): a button in a permission question of macOS may be pressed through /ax.** `app/AXGuard.swift` (pure) holds every refusal of a write:
+`refuseApp` by the app, `refusePress` by the dialog, read whole right before the press. Only the bundle com.apple.UserNotificationCenter is a question;
+`AXApi.question` presses it, by accessibility alone. A password field, SecurityAgent and the rest of the list stay refused. Test, fake dialogs:
+`sh tests/run_axguard_tests.sh`. Not proven by it: a real question of macOS pressed.
+
 **v79 (1.1.2027): a Return typed while the guard holds is never pressed again.** `app/GuardRules.swift` (pure) judges every held key: the first
 Return or Enter with any modifier, ⌃J, ⌃M, or a key that carries a line end as its character ends the replay, as an app switch did before; `held` keys
 go to the clipboard, the Return as a line end; nothing but line ends = the clipboard stays his. When his app cannot come back, ALL held text goes there (before, the part after an app switch was

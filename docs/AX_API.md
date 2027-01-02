@@ -68,16 +68,21 @@ CLI exit: 0 ok, 1 failed, 2 usage, 3 not running, 4 timeout, 5 refused, 130 Mark
 ## Safety
 
 - **Refused always**: the WhatsApp app (WhatsApp is used only in Firefox), password fields (AXSecureTextField: never read, set,
-  focused, pressed or typed into; the tree shows `"secure": true` and no value), and every write into security and permission
-  dialogs (SecurityAgent, coreautha, UserNotificationCenter, universalAccessAuthWarn, CoreServicesUIAgent, Keychain Access,
-  Passwords, 1Password, Bitwarden, Installer; System Settings while a window shows Privacy, Security, Password, Users & Groups,
-  Login, Touch ID or Lock Screen). Macro Recorder never answers a permission dialog.
+  focused, pressed or typed into; the tree shows `"secure": true` and no value), and every write into security dialogs
+  (SecurityAgent, coreautha, LocalAuthentication, universalAccessAuthWarn, CoreServicesUIAgent, Screen Time, tccd,
+  authorizationhost, Keychain Access, Passwords, 1Password, Bitwarden, Installer; System Settings while a window shows Privacy,
+  Security, Password, Users & Groups, Login, Touch ID or Lock Screen). The rules: app/AXGuard.swift.
+- **A permission question of macOS** (UserNotificationCenter, "Allow ... to find devices on local networks?"): since v80 a button in
+  it may be pressed: `macro ax-click UserNotificationCenter "Allow"`. Only `press` (or `act` with AXPress), only a button, by its
+  whole label, by accessibility alone (no click, no OCR, whatever `fallback` says); with two questions open say `window` or `ref`.
+  Refused when the dialog has a password field, or cannot be read to its end. The answer and the log line carry `dialog` (its text)
+  and `button`. Read the text first (`ax-tree`): the app does not judge which question deserves a yes, the caller does.
 - **PAUSE**: while Macro Recorder is paused every write answers 409 paused; reads still work.
 - **The guard**: pure AX reads and AX actions on an element do not move the pointer or take focus and run without it. These
   take it: `focus`, `menu`, `window` raise/focus/fullscreen/close/minimize/unminimize/zoom, `set` of AXFocused/AXMain/AXFrontmost,
   and every fallback (frame click, OCR, keys). Real clicks and keys go through the engine (Engine.runScript): the input lock,
   PAUSE and MACRO_MARK hold as for any macro.
-- Every write is logged in `~/.mantra_macro/ax_log.jsonl` (texts and values only as their length).
+- Every write is logged in `~/.mantra_macro/ax_log.jsonl` (texts and values only as their length; a permission question with its text and the button).
 - Limits: AX messaging timeout 3 s per app (`ax_timeout`), searches stop at 20 000 nodes or 8 s, tree at 800 nodes.
 
 ## Notes per kind of app

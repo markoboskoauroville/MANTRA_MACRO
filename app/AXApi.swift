@@ -18,8 +18,9 @@
 // MACRO_MARK hold exactly as for any macro.
 //
 // Refused always: the WhatsApp app (WhatsApp is Firefox only), password fields (AXSecureTextField: never read, set, focused
-// or pressed), and every write into security and permission dialogs (SecurityAgent, coreautha, UserNotificationCenter,
-// universalAccessAuthWarn, CoreServicesUIAgent, password managers, System Settings on Privacy/Security/Passwords/Users/Login).
+// or pressed), and every write into security dialogs (AXGuard.swift: SecurityAgent, coreautha, universalAccessAuthWarn,
+// CoreServicesUIAgent, password managers, System Settings on Privacy/Security/Passwords/Users/Login). v80: in a permission
+// question of macOS (UserNotificationCenter) a button may be pressed, when the dialog has no password field; see question().
 // While Macro Recorder is PAUSED every write is refused; reads still answer.
 import AppKit
 import ApplicationServices
@@ -181,22 +182,11 @@ enum AXApi {
         let b = (a.bundleIdentifier ?? "").lowercased(), n = (a.localizedName ?? "").lowercased()
         return b.contains("whatsapp") || n.contains("whatsapp")
     }
-    static let SECURITY_APPS: [String] = ["securityagent", "coreautha", "usernotificationcenter", "universalaccessauthwarn",
-        "coreservicesuiagent", "localauthentication", "keychain access", "keychainaccess", "passwords", "1password", "bitwarden",
-        "screentime", "tccd", "authorizationhost", "installer"]
-    /// a write that must never happen here: the reason, else nil
-    static func refuseWrite(_ a: NSRunningApplication, _ ae: AXUIElement) -> String? {
-        let b = (a.bundleIdentifier ?? "").lowercased(), n = (a.localizedName ?? "").lowercased()
-        for s in SECURITY_APPS where b.contains(s.replacingOccurrences(of: " ", with: "")) || n == s || n.contains(s) {
-            return "refused: \(a.localizedName ?? n) is a security, password or permission dialog; Marko answers those himself"
-        }
-        if b == "com.apple.systempreferences" || b == "com.apple.settings" || n == "system settings" {
-            let titles = els(get(ae, kAXWindowsAttribute)).map { str($0, kAXTitleAttribute).lowercased() }
-            for t in titles where ["privacy", "security", "password", "users & groups", "login", "touch id", "lock screen"].contains(where: { t.contains($0) }) {
-                return "refused: System Settings is on \"\(t)\"; permissions and passwords are Marko's"
-            }
-        }
-        return nil
+    /// a write that must never happen here: the reason, else nil (the rules: AXGuard.swift)
+    static func refuseWrite(_ a: NSRunningApplication, _ ae: AXUIElement, _ verb: String, _ j: [String: Any]) -> String? {
+        AXGuard.refuseApp(bundle: a.bundleIdentifier ?? "", name: a.localizedName ?? "",
+                          windowTitles: els(get(ae, kAXWindowsAttribute)).map { str($0, kAXTitleAttribute) },
+                          verb: verb, action: normAction(j["action"] as? String ?? "AXPress"))
     }
     static func apps(_ j: [String: Any]) -> [String: Any] {
         let all = j["all"] as? Bool ?? false
@@ -576,7 +566,40 @@ enum AXApi {
 
     // MARK: act, set, focus, type
 
+    /// v80: a button of a macOS permission question. Its whole dialog is read first. Accessibility only, never a click or OCR;
+    /// the label must be the button's whole label ("Allow" never finds "Don't Allow"). The answer and the log carry "dialog" and "button".
+    static func question(_ ae: AXUIElement, _ j: [String: Any]) -> [String: Any] {
+        var q = queryOf(j); q["exact"] = true; q["role"] = "button"
+        let open = els(get(ae, kAXWindowsAttribute)).count
+        if open > 1, q["ref"] == nil, q["window"] == nil {
+            return ["ok": false, "error": "\(open) permission questions are open: say which one (window or ref)", "code": 403]
+        }
+        let t = target(q, ae)
+        guard let e = t.el else { return ["ok": false, "error": t.error] }
+        // a stale ref must not slide to the same button of another question
+        if let ref = q["ref"] as? String, t.ref != ref { return ["ok": false, "error": "stale ref \(ref): read the question again"] }
+        var top = e
+        for _ in 0..<80 {
+            guard let p = el(get(top, kAXParentAttribute)), str(p, kAXRoleAttribute) != "AXApplication" else { break }
+            top = p
+        }
+        let d = AXGuard.scan(top, kids: { kids($0) }, info: { n in
+            .init(role: str(n, kAXRoleAttribute), subrole: str(n, kAXSubroleAttribute),
+                  text: [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].lazy.map { str(n, $0) }.first { !$0.isEmpty } ?? "")
+        })
+        let button = [kAXTitleAttribute, kAXDescriptionAttribute].map { str(e, $0) }.first { !$0.isEmpty } ?? ""
+        var out: [String: Any] = ["action": "AXPress", "dialog": String(d.text.prefix(1000)), "button": button]
+        if let why = AXGuard.refusePress(role: str(e, kAXRoleAttribute), d) { out["ok"] = false; out["error"] = why; out["code"] = 403; return out }
+        out["element"] = describe(e, ref: t.ref)
+        spot(e)
+        let r = AXUIElementPerformAction(e, kAXPressAction as CFString)
+        out["ok"] = r == .success
+        if r == .success { out["route"] = "ax" } else { out["error"] = "AXPress failed: AX error \(r.rawValue)" }
+        return out
+    }
+
     static func act(_ a: NSRunningApplication, _ ae: AXUIElement, _ j: [String: Any], clicker: Clicker = engineClicker) -> [String: Any] {
+        if AXGuard.isQuestion(a.bundleIdentifier ?? "") { return question(ae, j) }
         let action = normAction(j["action"] as? String ?? "AXPress")
         let fallback = (j["fallback"] as? String ?? "none").lowercased()
         let q = queryOf(j)
@@ -969,6 +992,7 @@ enum AXApi {
         var req = j; if req["text"] != nil { req["text"] = "(\((j["text"] as? String)?.count ?? 0) chars)" }
         if req["value"] is String { req["value"] = "(\((j["value"] as? String)?.count ?? 0) chars)" }
         line["request"] = req
+        for k in ["dialog", "button"] { if let s = out[k] as? String { line[k] = s } }     // v80: a permission question, word for word
         if let e = out["error"] as? String, !e.isEmpty { line["error"] = e }
         guard JSONSerialization.isValidJSONObject(line), let d = try? JSONSerialization.data(withJSONObject: line) else { return }
         let p = DIR + "/ax_log.jsonl"
@@ -1006,7 +1030,7 @@ enum AXApi {
         let ae = AXUIElementCreateApplication(a.processIdentifier)
         AXUIElementSetMessagingTimeout(ae, Float((j["ax_timeout"] as? NSNumber)?.doubleValue ?? 3))
         if WRITES.contains(verb) {
-            if let why = refuseWrite(a, ae) { let o: [String: Any] = ["ok": false, "error": why]; log(verb, j, o); return (o, 403) }
+            if let why = refuseWrite(a, ae, verb, j) { let o: [String: Any] = ["ok": false, "error": why]; log(verb, j, o); return (o, 403) }
             if PauseGate.shared.paused { return (["ok": false, "paused": true, "error": "paused: Macro Recorder is paused, nothing new acts until RESUME"], 409) }
         }
         switch verb {
@@ -1046,7 +1070,7 @@ enum AXApi {
     static func script(_ verb: String, _ appName: String, _ query: String, _ extra: [String: Any], clicker: @escaping Clicker) -> [String: Any] {
         guard let (a, ae) = scriptApp(appName) else { return ["ok": false, "error": "not running or refused: " + appName] }
         var j = parseQuery(query); for (k, v) in extra { j[k] = v }
-        if WRITES.contains(verb), let why = refuseWrite(a, ae) { return ["ok": false, "error": why] }
+        if WRITES.contains(verb), let why = refuseWrite(a, ae, verb, j) { return ["ok": false, "error": why] }
         var out: [String: Any]
         switch verb {
         case "act": j["fallback"] = j["fallback"] ?? "ocr"; out = act(a, ae, j, clicker: clicker)
