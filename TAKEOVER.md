@@ -6,7 +6,8 @@ of another session can take a key of the test. The lease macro-recorder is still
 **v81 (2.1.2027): the inbox verb `ax-press` obeys the refusals of /ax.** `AXGuard.pressWay` (pure) answers refused, question or plain; `AX.press` asks it
 before anything is pressed and sends a question through `AXApi.question` (whole label; two open questions = refused). Refusals and questions are in
 ax_log.jsonl as `ax-press`. Tests: `sh tests/run_axguard_tests.sh`; real presses on fake dialogs: `TESTS=AXQuestionTests sh tests/run_editor_tests.sh`.
-Not covered: `ax-focus-end` (focus only) and the script commands AXClick and MenuSelect do not ask AXGuard. Built, not installed or released yet: it waits for the strategist's GO (v80 runs).
+Not covered: `ax-focus-end` (focus only) and the script commands AXClick and MenuSelect do not ask AXGuard. Installed 2.1.2027, accessibility and
+screen capture hold, a live refusal through the inbox proven. Not proven: a real question of macOS or a real password dialog.
 
 **v80 (2.1.2027): a button in a permission question of macOS may be pressed through /ax.** `app/AXGuard.swift` (pure) holds every refusal of a write:
 `refuseApp` by the app, `refusePress` by the dialog, read whole right before the press. Only the bundle com.apple.UserNotificationCenter is a question;
