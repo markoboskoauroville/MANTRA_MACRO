@@ -5,7 +5,8 @@
 //
 // Every app is driven by its Accessibility tree, by API: HTTP 127.0.0.1:8829/ax/<verb> (JSON in, JSON out, loopback only),
 // the `macro ax-*` verbs (tools/macro -> tools/macro_ax.py) and the script commands AXPress, AXSetValue, AXGetValue, AXMenu,
-// AXWait, AXType. Full reference: docs/AX_API.md. AX.swift (v10-v16: ax-read, ax-press, ax-focus-end, AXClick) stays as it is.
+// AXWait, AXType. Full reference: docs/AX_API.md. AX.swift (v10-v16: ax-read, ax-press, ax-focus-end, AXClick) stays as it is,
+// but for ax-press, which since v81 is judged by the same AXGuard.
 //
 // The route of every action, in this order, and the answer says which one was used ("route"):
 //   1. "ax"              the element's own AX action or attribute (no pointer, no keys, no focus change)
@@ -129,7 +130,7 @@ enum AXApi {
     }
 
     static func isSecure(_ e: AXUIElement) -> Bool {
-        str(e, kAXRoleAttribute) == "AXSecureTextField" || str(e, kAXSubroleAttribute) == "AXSecureTextField"
+        AXGuard.isSecure(role: str(e, kAXRoleAttribute), subrole: str(e, kAXSubroleAttribute))
     }
 
     /// a few words about an element (for values that are elements, and for observe)
@@ -179,8 +180,7 @@ enum AXApi {
         return NSWorkspace.shared.runningApplications.first { AX.norm($0.localizedName ?? "") == n }
     }
     static func isWhatsApp(_ a: NSRunningApplication) -> Bool {
-        let b = (a.bundleIdentifier ?? "").lowercased(), n = (a.localizedName ?? "").lowercased()
-        return b.contains("whatsapp") || n.contains("whatsapp")
+        AXGuard.isWhatsApp(bundle: a.bundleIdentifier ?? "", name: a.localizedName ?? "")
     }
     /// a write that must never happen here: the reason, else nil (the rules: AXGuard.swift)
     static func refuseWrite(_ a: NSRunningApplication, _ ae: AXUIElement, _ verb: String, _ j: [String: Any]) -> String? {
@@ -614,7 +614,7 @@ enum AXApi {
             do { try clicker(pt, action == "AXShowMenu") } catch { return ["ok": false, "error": "ocr click: " + error.localizedDescription] }
             return ["ok": true, "route": "ocr", "action": action, "point": ["x": Int(pt.x), "y": Int(pt.y)], "label": label]
         }
-        if isSecure(e) { return ["ok": false, "error": "refused: a password field (AXSecureTextField) is never touched", "code": 403] }
+        if isSecure(e) { return ["ok": false, "error": AXGuard.PASSWORD_FIELD, "code": 403] }
         let d = describe(e, ref: t.ref)
         spot(e)
         let r = AXUIElementPerformAction(e, action as CFString)
@@ -668,7 +668,7 @@ enum AXApi {
         // no element named: the app itself (AXManualAccessibility, AXEnhancedUserInterface, AXFrontmost)
         let t = (q0["ref"] == nil && !hasQuery(q0) && !(q0["focused"] as? Bool ?? false)) ? (el: Optional(ae), ref: "app", error: "") : target(j, ae)
         guard let e = t.el else { return ["ok": false, "error": t.error] }
-        if isSecure(e) { return ["ok": false, "error": "refused: a password field (AXSecureTextField) is never touched", "code": 403] }
+        if isSecure(e) { return ["ok": false, "error": AXGuard.PASSWORD_FIELD, "code": 403] }
         let cur = get(e, name)
         spot(e)
         guard let v = cfValue(raw, current: cur) else { return ["ok": false, "error": "cannot turn \(raw) into a value for \(name)"] }
@@ -702,7 +702,7 @@ enum AXApi {
     static func focus(_ a: NSRunningApplication, _ ae: AXUIElement, _ j: [String: Any]) -> [String: Any] {
         let t = target(j, ae)
         guard let e = t.el else { return ["ok": false, "error": t.error] }
-        if isSecure(e) { return ["ok": false, "error": "refused: a password field (AXSecureTextField) is never touched", "code": 403] }
+        if isSecure(e) { return ["ok": false, "error": AXGuard.PASSWORD_FIELD, "code": 403] }
         spot(e)
         var front = a.isActive
         if j["activate"] as? Bool ?? true { front = activate(a, ae) }
@@ -1026,7 +1026,7 @@ enum AXApi {
         guard VERBS.contains(verb) else { return (["ok": false, "error": "no verb \(verb): " + VERBS.joined(separator: ", ")], 404) }
         let name = j["app"] as? String ?? ""
         guard let a = app(name) else { return (["ok": false, "error": "not running: " + name], 404) }
-        if isWhatsApp(a) { return (["ok": false, "error": "refused: the WhatsApp app is never touched; WhatsApp is used only in Firefox"], 403) }
+        if isWhatsApp(a) { return (["ok": false, "error": AXGuard.WHATSAPP], 403) }
         let ae = AXUIElementCreateApplication(a.processIdentifier)
         AXUIElementSetMessagingTimeout(ae, Float((j["ax_timeout"] as? NSNumber)?.doubleValue ?? 3))
         if WRITES.contains(verb) {

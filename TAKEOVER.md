@@ -3,12 +3,17 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v81 (2.1.2027): the inbox verb `ax-press` obeys the refusals of /ax.** `AXGuard.pressWay` (pure) answers refused, question or plain; `AX.press` asks it
+before anything is pressed and sends a question through `AXApi.question` (whole label; two open questions = refused). Refusals and questions are in
+ax_log.jsonl as `ax-press`. Tests: `sh tests/run_axguard_tests.sh`; real presses on fake dialogs: `TESTS=AXQuestionTests sh tests/run_editor_tests.sh`.
+Not covered: `ax-focus-end` (focus only) and the script commands AXClick and MenuSelect do not ask AXGuard. Built, not installed or released yet: it waits for the strategist's GO (v80 runs).
+
 **v80 (2.1.2027): a button in a permission question of macOS may be pressed through /ax.** `app/AXGuard.swift` (pure) holds every refusal of a write:
 `refuseApp` by the app, `refusePress` by the dialog, read whole right before the press. Only the bundle com.apple.UserNotificationCenter is a question;
 `AXApi.question` presses it, by accessibility alone. A password field, SecurityAgent and the rest of the list stay refused. Test, fake dialogs:
 `sh tests/run_axguard_tests.sh`; the press itself, on a fake question in another process: `TESTS=AXQuestionTests sh tests/run_editor_tests.sh`.
-Installed, both permissions held, released as Latest 2.1.2027. Not proven: a real question of macOS pressed. Open: the old inbox verb `ax-press` (AX.swift) has
-no refusal list at all, in every version.
+Installed, both permissions held, released as Latest 2.1.2027. Not proven: a real question of macOS pressed. The inbox verb `ax-press` had
+no refusal list up to v80 (v81 above).
 
 **v79 (1.1.2027): a Return typed while the guard holds is never pressed again.** `app/GuardRules.swift` (pure) judges every held key: the first
 Return or Enter with any modifier, ⌃J, ⌃M, or a key that carries a line end as its character ends the replay, as an app switch did before; `held` keys

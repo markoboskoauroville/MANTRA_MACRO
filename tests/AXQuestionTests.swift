@@ -19,7 +19,7 @@ final class Host: NSObject {
             let b = NSButton(title: l, target: self, action: #selector(hit(_:))); b.frame = NSRect(x: 10 + i * 190, y: 10, width: 180, height: 30)
             w.contentView!.addSubview(b)
         }
-        if password { let s = NSSecureTextField(frame: NSRect(x: 10, y: 60, width: 300, height: 24)); w.contentView!.addSubview(s) }
+        if password { let s = NSSecureTextField(frame: NSRect(x: 10, y: 60, width: 300, height: 24)); s.setAccessibilityLabel("Secret"); w.contentView!.addSubview(s) }
         w.orderBack(nil); wins.append(w)
     }
 }
@@ -69,6 +69,26 @@ final class Host: NSObject {
         check(said == "PRESSED Two/Allow", "two questions, one named: that one", (r, said))
         said = with("two") { r = AXApi.question($0, ["label": "Allow", "ref": "w7/1"]) }
         check(r["ok"] as? Bool == false && said.isEmpty, "a stale ref: refused, not the other question", (r, said))
+        // v81: the inbox verb ax-press, the same dialogs; the fake question carries the bundle id by parameter
+        let UNC = "com.apple.UserNotificationCenter"
+        var p = (false, "")
+        func press(_ label: String, _ bundle: String) -> (AXUIElement) -> Void {
+            { ae in guard let a = NSRunningApplication(processIdentifier: AXApi.pidOf(ae)) else { p = (false, "no such app"); return }; p = AX.press(a, label, bundle: bundle) }
+        }
+        said = with("one", press("Allow", UNC))
+        check(p.0 && said == "PRESSED One/Allow", "ax-press: Allow in a question is pressed, once", (p, said))
+        said = with("one", press("Allo", UNC))
+        check(!p.0 && said.isEmpty, "ax-press: part of a label in a question presses nothing", (p, said))
+        said = with("password", press("Allow", UNC))
+        check(!p.0 && p.1.contains("password") && said.isEmpty, "ax-press: a password field in the question: refused", (p, said))
+        said = with("two", press("Allow", UNC))
+        check(!p.0 && said.isEmpty, "ax-press: two questions: refused", (p, said))
+        said = with("one", press("Allow", "com.apple.SecurityAgent"))
+        check(!p.0 && p.1.hasPrefix("refused: ") && said.isEmpty, "ax-press: SecurityAgent: refused, nothing pressed", (p, said))
+        said = with("password", press("Secret", "com.example.app"))
+        check(!p.0 && p.1 == AXGuard.PASSWORD_FIELD, "ax-press: a password field of an ordinary app: refused", (p, said))
+        said = with("one", press("allo", "com.example.app"))
+        check(p.0 && said == "PRESSED One/Allow", "ax-press: an ordinary app as before, the start of a label is enough", (p, said))
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 }

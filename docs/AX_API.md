@@ -14,6 +14,8 @@ Any app on the Mac is driven through its Accessibility tree, by API. Three doors
 | Script | `AXPress`, `AXSetValue`, `AXGetValue()`, `AXMenu`, `AXType`, `AXWait` inside any macro (docs/SCRIPT.md) |
 
 The old v10-v16 words stay as they were: `macro ax-read`, `ax-press`, `ax-quit`, `ax-focus-end`, `AXClick`, `MenuSelect`.
+v81: `ax-press` obeys the refusals of `/ax/press` (one set of rules, app/AXGuard.swift): security and password dialogs, System Settings on
+privacy and passwords, the WhatsApp app and password fields are refused; in a permission question of macOS only a whole label presses.
 
 ## The route of every action
 

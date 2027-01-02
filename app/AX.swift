@@ -8,6 +8,7 @@ import ApplicationServices
 //   "ax-read: <app>"            the app's windows: every button, check box, text and field, as JSON lines
 //   "ax-press: <app> | <label>" presses the first control whose title, description or value is <label> (exact, then
 //                               starting with it, then containing it; case and spaces ignored)
+//                               v81: refused where /ax refuses it (AXGuard.swift), before anything is pressed
 //   "ax-quit: <app>"            asks the app to quit, as ⌘Q would
 enum AX {
     struct Node { let role: String; let label: String; let el: AXUIElement; let window: String }
@@ -76,13 +77,33 @@ enum AX {
     static func press(_ name: String, _ label: String) -> (Bool, String) {
         guard AXIsProcessTrusted() else { return (false, "Macro Recorder has no Accessibility permission") }
         guard let a = app(name) else { return (false, "not running: " + name) }
+        return press(a, label, bundle: a.bundleIdentifier ?? "")
+    }
+
+    /// v81: the rules of /ax (AXGuard.swift) first; a permission question goes through AXApi.question, whole label only.
+    /// What is refused, and every question, is in ax_log.jsonl. `bundle` is a parameter for the test's fake question.
+    static func press(_ a: NSRunningApplication, _ label: String, bundle: String) -> (Bool, String) {
+        let name = a.localizedName ?? "", ae = AXUIElementCreateApplication(a.processIdentifier)
+        func said(_ o: [String: Any]) -> (Bool, String) {
+            var o = o; o["app"] = name
+            AXApi.log("ax-press", ["app": name, "label": label], o)
+            let ok = o["ok"] as? Bool ?? false
+            return (ok, ok ? "pressed \(o["button"] as? String ?? label) (Button) in \(name)" : o["error"] as? String ?? "not pressed")
+        }
+        let titles = AXApi.els(AXApi.get(ae, kAXWindowsAttribute)).map { AXApi.str($0, kAXTitleAttribute) }
+        switch AXGuard.pressWay(bundle: bundle, name: name, windowTitles: titles) {
+        case .refused(let why): return said(["ok": false, "error": why])
+        case .question: return said(AXApi.question(ae, ["label": label]))
+        case .plain: break
+        }
         let want = norm(label)
         let all = nodes(a).filter { $0.role != "AXStaticText" }
         let hit = all.first { norm($0.label) == want } ?? all.first { norm($0.label).hasPrefix(want) }
             ?? all.first { norm($0.label).contains(want) }
-        guard let h = hit else { return (false, "no control called \"\(label)\" in \(a.localizedName ?? name)") }
+        guard let h = hit else { return (false, "no control called \"\(label)\" in \(name)") }
+        if AXApi.isSecure(h.el) { return said(["ok": false, "error": AXGuard.PASSWORD_FIELD]) }
         let r = AXUIElementPerformAction(h.el, kAXPressAction as CFString)
-        return r == .success ? (true, "pressed \(h.label) (\(h.role.dropFirst(2))) in \(a.localizedName ?? name)")
+        return r == .success ? (true, "pressed \(h.label) (\(h.role.dropFirst(2))) in \(name)")
                              : (false, "\(h.label) did not take the press (AX error \(r.rawValue))")
     }
 

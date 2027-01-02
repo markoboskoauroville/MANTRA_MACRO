@@ -1,4 +1,4 @@
-// AXGuard.swift (v80, 2.1.2027): which writes /ax and the AX script commands refuse in security dialogs, password dialogs and
+// AXGuard.swift (v80, 2.1.2027): which writes /ax, the AX script commands and (v81) the inbox verb ax-press refuse in security dialogs, password dialogs and
 // permission questions. Pure: no app, no window. Tests: sh tests/run_axguard_tests.sh
 // v80 (2.1.2027): a button in a permission question of macOS (UserNotificationCenter: "Allow ... to find devices
 // on local networks?") may be pressed. Nothing else changed: passwords, sign-ins and the privacy settings stay refused.
@@ -42,7 +42,7 @@ enum AXGuard {
             if seen > limit { d.whole = false; break }
             let i = info(e)
             if i.role.isEmpty { d.whole = false }                // gone, or it did not answer
-            if i.role == "AXSecureTextField" || i.subrole == "AXSecureTextField" { d.secure = true }
+            if isSecure(role: i.role, subrole: i.subrole) { d.secure = true }
             else if i.role == "AXStaticText" && !i.text.isEmpty { words.append(i.text) }
             stack.append(contentsOf: kids(e).reversed())
         }
@@ -58,4 +58,19 @@ enum AXGuard {
         if role != "AXButton" { return "refused: in a permission question only a button may be pressed" }
         return nil
     }
+
+    // v81: one answer for every door that presses by name (/ax/press, the script commands, the inbox verb ax-press)
+    enum Press: Equatable { case refused(String), question, plain }
+    static let WHATSAPP = "refused: the WhatsApp app is never touched; WhatsApp is used only in Firefox"
+    static let PASSWORD_FIELD = "refused: a password field (AXSecureTextField) is never touched"
+
+    static func pressWay(bundle: String, name: String, windowTitles: [String]) -> Press {
+        if isWhatsApp(bundle: bundle, name: name) { return .refused(WHATSAPP) }
+        if let why = refuseApp(bundle: bundle, name: name, windowTitles: windowTitles, verb: "press", action: "AXPress") { return .refused(why) }
+        return isQuestion(bundle) ? .question : .plain
+    }
+    static func isWhatsApp(bundle: String, name: String) -> Bool {
+        bundle.lowercased().contains("whatsapp") || name.lowercased().contains("whatsapp")
+    }
+    static func isSecure(role: String, subrole: String) -> Bool { role == "AXSecureTextField" || subrole == "AXSecureTextField" }
 }

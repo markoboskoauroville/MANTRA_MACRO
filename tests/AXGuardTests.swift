@@ -59,6 +59,19 @@ final class Node {
         check(app("com.apple.systempreferences", "System Settings", ["Displays"]) == nil, "System Settings on Displays: as before")
         check(app("com.apple.TextEdit", "TextEdit", ["Untitled"], verb: "type") == nil, "an ordinary app: as before")
 
+        // v81: the inbox verb ax-press takes its answer from pressWay
+        func way(_ b: String, _ n: String, _ t: [String] = []) -> AXGuard.Press { AXGuard.pressWay(bundle: b, name: n, windowTitles: t) }
+        func no(_ w: AXGuard.Press) -> Bool { if case .refused(let why) = w { return why.hasPrefix("refused: ") }; return false }
+        for (b, n) in stay { check(no(way(b, n)), "ax-press, \(n): refused", way(b, n)) }
+        check(way(UNC, "UserNotificationCenter") == .question, "ax-press, permission question: judged as a question", way(UNC, "UserNotificationCenter"))
+        check(no(way("com.example.fake", "UserNotificationCenter")), "ax-press, another program with that name: refused")
+        check(no(way("com.apple.systempreferences", "System Settings", ["Privacy & Security"])), "ax-press, System Settings on Privacy & Security: refused")
+        check(way("com.apple.systempreferences", "System Settings", ["Displays"]) == .plain, "ax-press, System Settings on Displays: pressed")
+        check(no(way("net.whatsapp.WhatsApp", "WhatsApp")), "ax-press, the WhatsApp app: refused")
+        check(way("com.apple.TextEdit", "TextEdit", ["Passwords"]) == .plain, "ax-press, an ordinary app: pressed")
+        check(AXGuard.isSecure(role: "AXTextField", subrole: "AXSecureTextField") && AXGuard.isSecure(role: "AXSecureTextField", subrole: ""), "a password field, by role or by subrole")
+        check(!AXGuard.isSecure(role: "AXTextField", subrole: ""), "an ordinary field is not one")
+
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 }
