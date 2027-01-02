@@ -1,4 +1,5 @@
-// AXGuard.swift (v80, 2.1.2027): which writes /ax, the AX script commands and (v81) the inbox verb ax-press refuse in security dialogs, password dialogs and
+// AXGuard.swift (v80, 2.1.2027): which writes /ax, the AX script commands and (v81, v82) the old words ax-press, ax-focus-end,
+// AXClick and MenuSelect refuse in security dialogs, password dialogs and
 // permission questions. Pure: no app, no window. Tests: sh tests/run_axguard_tests.sh
 // v80 (2.1.2027): a button in a permission question of macOS (UserNotificationCenter: "Allow ... to find devices
 // on local networks?") may be pressed. Nothing else changed: passwords, sign-ins and the privacy settings stay refused.
@@ -65,8 +66,12 @@ enum AXGuard {
     static let PASSWORD_FIELD = "refused: a password field (AXSecureTextField) is never touched"
 
     static func pressWay(bundle: String, name: String, windowTitles: [String]) -> Press {
+        way(bundle: bundle, name: name, windowTitles: windowTitles, verb: "press")
+    }
+    /// v82: the same answer for any verb: press (ax-press, AXClick), focus (ax-focus-end), menu (MenuSelect)
+    static func way(bundle: String, name: String, windowTitles: [String], verb: String) -> Press {
         if isWhatsApp(bundle: bundle, name: name) { return .refused(WHATSAPP) }
-        if let why = refuseApp(bundle: bundle, name: name, windowTitles: windowTitles, verb: "press", action: "AXPress") { return .refused(why) }
+        if let why = refuseApp(bundle: bundle, name: name, windowTitles: windowTitles, verb: verb, action: "AXPress") { return .refused(why) }
         return isQuestion(bundle) ? .question : .plain
     }
     static func isWhatsApp(bundle: String, name: String) -> Bool {

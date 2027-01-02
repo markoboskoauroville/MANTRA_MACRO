@@ -1390,25 +1390,12 @@ final class MacHost: ScriptHost {
     func winActive(_ title: String) -> Bool {
         onMain { (NSWorkspace.shared.frontmostApplication?.localizedName ?? "").lowercased().contains(title.lowercased()) }
     }
-    // MenuSelect (v6, 31.10.2026): the app's menu bar through Accessibility, each name matched without case, "…" = "..."
-    func menuSelect(_ title: String, _ path: [String]) -> Bool {
-        PauseGate.shared.gate { self.stopped }; if stopped { return false }      // v29
-        guard let app = onMain({ findApp(title) ?? windowOwner(title).flatMap { NSRunningApplication(processIdentifier: $0) } }) else { return false }
-        func clean(_ s: String) -> String { s.replacingOccurrences(of: "…", with: "...").lowercased().trimmingCharacters(in: .whitespaces) }
-        func attr(_ e: AXUIElement, _ n: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, n as CFString, &v); return v }
-        func kids(_ e: AXUIElement) -> [AXUIElement] { (attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
-        let ax = AXUIElementCreateApplication(app.processIdentifier)
-        guard let bar = attr(ax, kAXMenuBarAttribute) else { return false }
-        var level = [bar as! AXUIElement]
-        for (n, name) in path.enumerated() {
-            // the items of this level: the bar's items, or the items of the open menu under the last item
-            let items = level.flatMap { kids($0) }.flatMap { (attr($0, kAXRoleAttribute) as? String) == "AXMenu" ? kids($0) : [$0] }
-            guard let hit = items.first(where: { clean((attr($0, kAXTitleAttribute) as? String) ?? "") == clean(name) })
-                ?? items.first(where: { clean((attr($0, kAXTitleAttribute) as? String) ?? "").hasPrefix(clean(name)) }) else { return false }
-            if n == path.count - 1 { return AXUIElementPerformAction(hit, kAXPressAction as CFString) == .success }
-            level = [hit]
-        }
-        return false
+    // MenuSelect (v6, 31.10.2026): AX.menuSelect; the answer carries the reason when nothing was pressed (v82)
+    func menuSelect(_ title: String, _ path: [String]) -> (Bool, String) {
+        PauseGate.shared.gate { self.stopped }; if stopped { return (false, "stopped") }      // v29
+        guard let app = onMain({ findApp(title) ?? windowOwner(title).flatMap { NSRunningApplication(processIdentifier: $0) } })
+        else { return (false, "no menu item " + path.joined(separator: " > ")) }
+        return AX.menuSelect(app, path, bundle: app.bundleIdentifier ?? "")
     }
     // WinGetPos (v6): a window whose title contains the text, else the app's biggest window (CGWindowList, screen points)
     func winGetPos(_ title: String) -> (Double, Double, Double, Double)? {

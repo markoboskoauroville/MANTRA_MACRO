@@ -51,7 +51,7 @@ class FakeHost: ScriptHost {
     func fileExist(_ p: String) -> Bool { false }
     func fileRead(_ p: String) -> String { "" }
     func fileAppend(_ text: String, _ p: String) {}
-    func menuSelect(_ title: String, _ path: [String]) -> Bool { log.append("menu " + path.joined(separator: ">")); return true }
+    func menuSelect(_ title: String, _ path: [String]) -> (Bool, String) { log.append("menu " + path.joined(separator: ">")); return (true, "") }
     func winGetPos(_ title: String) -> (Double, Double, Double, Double)? { (0, 25, 2560, 1415) }
     func recalibrate(_ name: String) -> (Bool, String) { name == "bad" ? (false, "no view") : (true, name + ": 2 moved") }
 }

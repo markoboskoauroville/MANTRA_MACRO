@@ -20,7 +20,7 @@ commands AXPress, AXSetValue, AXGetValue, AXMenu, AXType, AXWait, AXWindow. AX f
 centre second, OCR last; the answer names the route. Every guarded run darkens the screens (the spotlight), waits 2 s, keeps a
 hole on what is worked on and shows ELAPSED / REMAINING in the lower right. Everything: docs/AX_API.md.
 v80: a button in a permission question of macOS may be pressed (logged with its text); password dialogs stay refused.
-v81: the old verb `macro ax-press` obeys the same refusals.
+v81: the old verb `macro ax-press` obeys the same refusals. v82: so do `ax-focus-end`, `AXClick` and `MenuSelect`.
 
 ## Visual triggers and concurrent runs (v35)
 

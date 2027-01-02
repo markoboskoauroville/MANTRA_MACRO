@@ -6,7 +6,7 @@
 // Every app is driven by its Accessibility tree, by API: HTTP 127.0.0.1:8829/ax/<verb> (JSON in, JSON out, loopback only),
 // the `macro ax-*` verbs (tools/macro -> tools/macro_ax.py) and the script commands AXPress, AXSetValue, AXGetValue, AXMenu,
 // AXWait, AXType. Full reference: docs/AX_API.md. AX.swift (v10-v16: ax-read, ax-press, ax-focus-end, AXClick) stays as it is,
-// but for ax-press, which since v81 is judged by the same AXGuard.
+// but for the writes: ax-press (v81), ax-focus-end, AXClick and MenuSelect (v82) are judged by the same AXGuard.
 //
 // The route of every action, in this order, and the answer says which one was used ("route"):
 //   1. "ax"              the element's own AX action or attribute (no pointer, no keys, no focus change)

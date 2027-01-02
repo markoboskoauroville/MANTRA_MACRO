@@ -3,10 +3,16 @@
 **A live test that posts keys calls `hands.hold("name")` (tests/hands.py) before its first key.** It holds the Dispatcher's lease `keyboard`, so no guard
 of another session can take a key of the test. The lease macro-recorder is still taken outside, as before. Test: `python3 tests/test_hands.py`.
 
+**v82 (2.1.2027, built, not installed yet): `ax-focus-end`, `AXClick` and `MenuSelect` obey the same refusals.** `AXGuard.way(verb)` is the one answer
+(`pressWay` = its press); `AX.focusEnd`, `AX.clickWay` and `AX.menuSelect` (moved here from Engine.swift) ask it first. In a permission question AXClick
+presses by accessibility, whole label only; the other two are refused there. A refused AXClick gives 0, as AXPress does; a refused MenuSelect stops the
+macro with the reason. Refusals are in ax_log.jsonl. The stored macros use them on Google Chrome, Claude and DaVinci Resolve only: none is refused.
+Install: wait until the old process has ended, then open, and try again on error -600 (build.sh does both). Not proven: a real dialog of macOS.
+
 **v81 (2.1.2027): the inbox verb `ax-press` obeys the refusals of /ax.** `AXGuard.pressWay` (pure) answers refused, question or plain; `AX.press` asks it
 before anything is pressed and sends a question through `AXApi.question` (whole label; two open questions = refused). Refusals and questions are in
 ax_log.jsonl as `ax-press`. Tests: `sh tests/run_axguard_tests.sh`; real presses on fake dialogs: `TESTS=AXQuestionTests sh tests/run_editor_tests.sh`.
-Not covered: `ax-focus-end` (focus only) and the script commands AXClick and MenuSelect do not ask AXGuard. Installed 2.1.2027, accessibility and
+Not covered in v81: `ax-focus-end`, AXClick and MenuSelect (v82 above). Installed 2.1.2027, accessibility and
 screen capture hold, a live refusal through the inbox proven. Not proven: a real question of macOS or a real password dialog.
 
 **v80 (2.1.2027): a button in a permission question of macOS may be pressed through /ax.** `app/AXGuard.swift` (pure) holds every refusal of a write:

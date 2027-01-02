@@ -67,7 +67,7 @@ protocol ScriptHost: AnyObject {
     func activate(_ title: String) -> Bool
     func winExists(_ title: String) -> Bool
     func winActive(_ title: String) -> Bool
-    func menuSelect(_ title: String, _ path: [String]) -> Bool
+    func menuSelect(_ title: String, _ path: [String]) -> (Bool, String)   // v82: with the reason
     func winGetPos(_ title: String) -> (Double, Double, Double, Double)?
     func recalibrate(_ name: String) -> (Bool, String)
     func winOp(_ op: String, _ args: [String]) -> (Bool, String)   // v20: WinMove / WinSnap / WinMinimize ... (WinMgr.swift)
@@ -1718,9 +1718,15 @@ enum Script {
                 return nil
             }
             // v16: AXClick "App", "label": a real click in the middle of that element (found through Accessibility),
-            // then the pointer goes back where it was; 1 when clicked, 0 when not found
+            // then the pointer goes back where it was; 1 when clicked, 0 when not found or refused (v82: AXGuard.swift)
             H["axclick"] = { I, v, _ in
-                guard let p = AX.center(toStr(a(v, 0)), toStr(a(v, 1))) else { return .num(0) }
+                try I.host.sleep(0)
+                let p: CGPoint
+                switch AX.clickWay(toStr(a(v, 0)), toStr(a(v, 1))) {
+                case .no: return .num(0)
+                case .pressed: return .num(1)
+                case .point(let c): p = c
+                }
                 let old = I.host.mousePos()
                 try I.host.click("left", Double(p.x), Double(p.y), 1, [])
                 try I.host.mouseMove(Double(old.0), Double(old.1))
@@ -1803,7 +1809,8 @@ enum Script {
                 var path: [String] = []; var i = 2
                 while let x = a(v, i) { path.append(toStr(x)); i += 1 }
                 if path.isEmpty { throw ScriptError(line: line, msg: "MenuSelect needs a menu name") }
-                if !I.host.menuSelect(toStr(a(v, 0)), path) { throw ScriptError(line: line, msg: "no menu item " + path.joined(separator: " > ")) }
+                let r = I.host.menuSelect(toStr(a(v, 0)), path)
+                if !r.0 { throw ScriptError(line: line, msg: r.1) }
                 return nil
             }
             H["wingetpos"] = { I, v, line in

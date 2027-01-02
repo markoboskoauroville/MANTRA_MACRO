@@ -72,6 +72,19 @@ final class Node {
         check(AXGuard.isSecure(role: "AXTextField", subrole: "AXSecureTextField") && AXGuard.isSecure(role: "AXSecureTextField", subrole: ""), "a password field, by role or by subrole")
         check(!AXGuard.isSecure(role: "AXTextField", subrole: ""), "an ordinary field is not one")
 
+        // v82: ax-focus-end (focus), AXClick (press) and MenuSelect (menu) take their answer from the same rules, by verb
+        for (b, n) in stay { for v in ["focus", "press", "menu"] { check(no(AXGuard.way(bundle: b, name: n, windowTitles: [], verb: v)), "way, \(n): \(v) refused") } }
+        for v in ["focus", "press", "menu"] {
+            check(no(AXGuard.way(bundle: "net.whatsapp.WhatsApp", name: "WhatsApp", windowTitles: [], verb: v)), "way, the WhatsApp app: \(v) refused")
+            check(no(AXGuard.way(bundle: "com.apple.systempreferences", name: "System Settings", windowTitles: ["Privacy & Security"], verb: v)), "way, System Settings on Privacy & Security: \(v) refused")
+            check(AXGuard.way(bundle: "com.apple.systempreferences", name: "System Settings", windowTitles: ["Displays"], verb: v) == .plain, "way, System Settings on Displays: \(v) passes")
+            for (b, n) in [("com.google.Chrome", "Google Chrome"), ("com.anthropic.claudefordesktop", "Claude"), ("com.blackmagic-design.DaVinciResolve", "DaVinci Resolve")] {
+                check(AXGuard.way(bundle: b, name: n, windowTitles: ["Passwords"], verb: v) == .plain, "way, \(n): \(v) passes, as the stored macros need")
+            }
+        }
+        check(AXGuard.way(bundle: UNC, name: "UserNotificationCenter", windowTitles: [], verb: "press") == .question, "way, permission question: a press is judged as a question")
+        for v in ["focus", "menu"] { check(no(AXGuard.way(bundle: UNC, name: "UserNotificationCenter", windowTitles: [], verb: v)), "way, permission question: \(v) refused") }
+
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 }

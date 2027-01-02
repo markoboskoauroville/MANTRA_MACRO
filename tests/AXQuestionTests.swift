@@ -10,6 +10,7 @@ final class Win: NSWindow {
 final class Host: NSObject {
     var wins: [Win] = []
     @objc func hit(_ b: NSButton) { print("PRESSED \(b.window!.title)/\(b.title)"); fflush(stdout) }
+    @objc func chosen(_ m: NSMenuItem) { print("MENU \(m.title)"); fflush(stdout) }
     func add(_ name: String, password: Bool) {
         let w = Win(contentRect: NSRect(x: -30000, y: -30000, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         w.title = name; w.alphaValue = 0; w.ignoresMouseEvents = true; w.isReleasedWhenClosed = false
@@ -31,6 +32,10 @@ final class Host: NSObject {
     static func host(_ kind: String) {
         let app = NSApplication.shared; app.setActivationPolicy(.accessory)
         let h = Host()
+        let bar = NSMenu(), top = NSMenuItem(), sub = NSMenu(title: "Tools")       // v82: for MenuSelect
+        bar.addItem(NSMenuItem(title: "Host", action: nil, keyEquivalent: "")); bar.items[0].submenu = NSMenu(title: "Host")
+        let go = NSMenuItem(title: "Go…", action: #selector(Host.chosen(_:)), keyEquivalent: ""); go.target = h
+        sub.addItem(go); top.title = "Tools"; top.submenu = sub; bar.addItem(top); app.mainMenu = bar
         h.add("One", password: kind == "password"); if kind == "two" { h.add("Two", password: false) }
         DispatchQueue.main.async { print("up"); fflush(stdout) }
         DispatchQueue.global().async { while readLine() != nil {}; exit(0) }      // the test is gone
@@ -89,6 +94,37 @@ final class Host: NSObject {
         check(!p.0 && p.1 == AXGuard.PASSWORD_FIELD, "ax-press: a password field of an ordinary app: refused", (p, said))
         said = with("one", press("allo", "com.example.app"))
         check(p.0 && said == "PRESSED One/Allow", "ax-press: an ordinary app as before, the start of a label is enough", (p, said))
+        // v82: AXClick, ax-focus-end and MenuSelect, the same dialogs. AXClick gives a point to click; nothing is clicked here
+        var c = AX.Click.no("")
+        func on(_ f: @escaping (NSRunningApplication) -> Void) -> (AXUIElement) -> Void {
+            { ae in if let a = NSRunningApplication(processIdentifier: AXApi.pidOf(ae)) { f(a) } else { check(false, "the host is no running app") } }
+        }
+        func why(_ c: AX.Click) -> String { if case .no(let w) = c { return w }; return "" }
+        said = with("one", on { c = AX.clickWay($0, "Allow", bundle: UNC) })
+        check(c == .pressed && said == "PRESSED One/Allow", "AXClick: Allow in a question is pressed by accessibility, once", (c, said))
+        said = with("one", on { c = AX.clickWay($0, "Allo", bundle: UNC) })
+        check(!why(c).isEmpty && said.isEmpty, "AXClick: part of a label in a question: nothing", (c, said))
+        said = with("password", on { c = AX.clickWay($0, "Allow", bundle: UNC) })
+        check(why(c).contains("password") && said.isEmpty, "AXClick: a password field in the question: refused", (c, said))
+        said = with("one", on { c = AX.clickWay($0, "Allow", bundle: "com.apple.SecurityAgent") })
+        check(why(c).hasPrefix("refused: ") && said.isEmpty, "AXClick: SecurityAgent: refused, no point to click", (c, said))
+        said = with("password", on { c = AX.clickWay($0, "Secret", bundle: "com.example.app") })
+        check(why(c) == AXGuard.PASSWORD_FIELD, "AXClick: a password field of an ordinary app: refused", c)
+        said = with("one", on { c = AX.clickWay($0, "allow", bundle: "com.example.app") })
+        if case .point = c { check(said.isEmpty, "AXClick: an ordinary app as before, a point", said) } else { check(false, "AXClick: an ordinary app as before, a point", c) }
+
+        said = with("password", on { p = AX.focusEnd($0, "textfield", 1, bundle: "com.example.app") })
+        check(!p.0 && p.1 == AXGuard.PASSWORD_FIELD, "ax-focus-end: a password field: refused", p)
+        for b in [UNC, "com.apple.SecurityAgent"] {
+            said = with("one", on { p = AX.focusEnd($0, "button", 1, bundle: b) })
+            check(!p.0 && p.1.hasPrefix("refused: "), "ax-focus-end: \(b): refused", p)
+            said = with("one", on { p = AX.menuSelect($0, ["Tools", "Go..."], bundle: b) })
+            check(!p.0 && p.1.hasPrefix("refused: ") && said.isEmpty, "MenuSelect: \(b): refused, nothing pressed", (p, said))
+        }
+        said = with("one", on { p = AX.menuSelect($0, ["Tools", "Go..."], bundle: "com.example.app") })
+        check(p.0 && said == "MENU Go…", "MenuSelect: an ordinary app as before, … is ...", (p, said))
+        said = with("one", on { p = AX.menuSelect($0, ["Tools", "Nothing"], bundle: "com.example.app") })
+        check(!p.0 && p.1 == "no menu item Tools > Nothing" && said.isEmpty, "MenuSelect: no such item, the same words as before", (p, said))
         print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
 }
