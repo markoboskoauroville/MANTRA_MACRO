@@ -6,7 +6,9 @@ of another session can take a key of the test. The lease macro-recorder is still
 **v80 (2.1.2027): a button in a permission question of macOS may be pressed through /ax.** `app/AXGuard.swift` (pure) holds every refusal of a write:
 `refuseApp` by the app, `refusePress` by the dialog, read whole right before the press. Only the bundle com.apple.UserNotificationCenter is a question;
 `AXApi.question` presses it, by accessibility alone. A password field, SecurityAgent and the rest of the list stay refused. Test, fake dialogs:
-`sh tests/run_axguard_tests.sh`. Not proven by it: a real question of macOS pressed.
+`sh tests/run_axguard_tests.sh`; the press itself, on a fake question in another process: `TESTS=AXQuestionTests sh tests/run_editor_tests.sh`.
+Installed, both permissions held, released as Latest 2.1.2027. Not proven: a real question of macOS pressed. Open: the old inbox verb `ax-press` (AX.swift) has
+no refusal list at all, in every version.
 
 **v79 (1.1.2027): a Return typed while the guard holds is never pressed again.** `app/GuardRules.swift` (pure) judges every held key: the first
 Return or Enter with any modifier, ⌃J, ⌃M, or a key that carries a line end as its character ends the replay, as an app switch did before; `held` keys
